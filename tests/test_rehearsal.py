@@ -104,7 +104,7 @@ class RehearsalTests(unittest.TestCase):
             contents = backup.read_bytes()
             self.assertEqual(hashlib.sha256(contents).hexdigest(), entry["expected_sha256"])
             (self.root / entry["target"]).write_bytes(contents)
-            state = decoded(call("recover", path, self.binding))["state"]
+            state = decoded(call("recover", path, "--rollback-started", self.binding))["state"]
             self.assertEqual(state, "rolling-back" if entry["patch"] == "router" else "rolled-back")
         backup.write_bytes(b"changed at the same occupied slot")
         unknown = decoded(call("recover", path, self.binding), 1)
