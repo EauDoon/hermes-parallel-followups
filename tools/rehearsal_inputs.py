@@ -45,10 +45,16 @@ def read_regular(path, limit):
     require(before.st_size <= limit, "input-too-large")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
-        require(fingerprint(os.fstat(stream.fileno())) == fingerprint(before), "input-changed")
+        opened = os.fstat(stream.fileno())
+        # Windows can report different ctime values for an open handle and a
+        # pathname. Bind them using the same portable fields as the installers;
+        # check ctime only between successive observations from the same API.
+        require(os.path.samestat(before, opened) and before.st_mode == opened.st_mode
+                and before.st_size == opened.st_size and before.st_mtime_ns == opened.st_mtime_ns,
+                "input-changed")
         data = stream.read(limit + 1)
         require(len(data) <= limit, "input-too-large")
-        require(fingerprint(os.fstat(stream.fileno())) == fingerprint(before), "input-changed")
+        require(fingerprint(os.fstat(stream.fileno())) == fingerprint(opened), "input-changed")
     require(fingerprint(path.lstat()) == fingerprint(before), "input-changed")
     return data
 
