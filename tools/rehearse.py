@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+import rehearsal_handoff
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
 from rehearsal_wave import admission, attest_wave, budget_for, wave_sites
@@ -38,7 +39,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.1.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.2.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -65,6 +66,22 @@ def main(argv=None):
             sub.add_argument("--against", choices=("before", "after"), default="before")
         if name == "drill":
             sub.add_argument("--after", type=int, required=True, metavar="COUNT")
+    pack = commands.add_parser("handoff", help="package consecutive wave receipts for an offline reviewer")
+    pack.add_argument("plan", type=Path)
+    pack.add_argument("receipts", type=Path, nargs="+", metavar="RECEIPT")
+    for name in ("inspect-handoff", "verify-handoff"):
+        sub = commands.add_parser(name, help=("check historical agreement with the plan" if name == "inspect-handoff"
+                                              else "check agreement and reobserve the latest included boundary"))
+        sub.add_argument("plan", type=Path)
+        sub.add_argument("bundle", type=Path)
+        sub.add_argument("--expect-id", help="trusted SHA-256 handoff ID obtained separately")
+        sub.add_argument("--require-through", type=int, help="minimum wave the handoff must cover")
+        if name == "verify-handoff":
+            sub.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    compare_evidence = commands.add_parser("compare-handoffs", help="compare two archived boundaries of one plan")
+    compare_evidence.add_argument("plan", type=Path)
+    compare_evidence.add_argument("left", type=Path)
+    compare_evidence.add_argument("right", type=Path)
     comparison = commands.add_parser("compare", help="compare two rehearsals on identical inputs")
     comparison.add_argument("left", type=Path)
     comparison.add_argument("right", type=Path)
@@ -87,6 +104,19 @@ def main(argv=None):
                 result, code = {"state": "hold", "reason": "blocked-rehearsal", "waves": assessment["waves"]}, 1
             elif args.command in {"recover", "drill", "wave"} and record["installers"] != installer_digests():
                 result, code = {"state": "hold", "reason": "installer-set-changed"}, 1
+            elif args.command == "handoff":
+                result = rehearsal_handoff.bundle(record, args.receipts)
+            elif args.command == "compare-handoffs":
+                left = rehearsal_handoff.load_bundle(record, args.left)
+                right = rehearsal_handoff.load_bundle(record, args.right)
+                result = rehearsal_handoff.compare_handoffs(record, left, right)
+            elif args.command in ("inspect-handoff", "verify-handoff"):
+                handoff = rehearsal_handoff.load_bundle(record, args.bundle)
+                result = rehearsal_handoff.inspect(record, handoff, args.expect_id, args.require_through)
+                if args.command == "verify-handoff" and result["decision"] != "hold":
+                    roots = bindings(args.checkouts, record["manifest"]["sites"])
+                    result = rehearsal_handoff.verify(record, result, roots)
+                code = int(result["decision"] == "hold")
             elif args.command == "drill":
                 result = drill(record, args.after)
             else:
