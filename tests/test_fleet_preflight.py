@@ -39,7 +39,7 @@ class FleetTests(unittest.TestCase):
         baseline = self.root/'baseline.json'
         baseline.write_text(self.run_cli('--format','json').stdout, encoding='utf-8')
         self.assertEqual(self.run_cli('--baseline',str(baseline),'--fail-on-drift').returncode,0)
-        self.base.write_bytes(self.base.read_bytes()+b'\n')
+        self.base.write_text(self.base.read_text(encoding='utf-8')+'\n', encoding='utf-8')
         r = self.run_cli('--baseline',str(baseline),'--fail-on-drift')
         self.assertEqual(r.returncode,1)
         self.assertIn('changes=sha256', r.stdout)
