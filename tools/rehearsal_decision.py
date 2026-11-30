@@ -58,27 +58,33 @@ def load_decision(record, path):
     return expected
 
 
+def id_matches(saved, expected_id):
+    if expected_id is None:
+        return True
+    require(HEX.fullmatch(expected_id), "invalid-expected-id")
+    return expected_id == saved["id"]
+
+
 def policy(saved, direction, rollback_started, expected_id):
     intent(direction, rollback_started)
-    if expected_id is not None:
-        require(HEX.fullmatch(expected_id), "invalid-expected-id")
-        if expected_id != saved["id"]:
-            return "expected-decision-id-mismatch"
+    if not id_matches(saved, expected_id):
+        return "expected-decision-id-mismatch"
     if direction != saved["direction"] or rollback_started != saved["rollback_started"]:
         return "recovery-intent-changed"
     return None
 
 
+def file_differences(label, name, expected, actual):
+    if isinstance(actual, str):
+        return [{"label": label, "patch": name, "reason": actual}]
+    return [{"label": label, "patch": name, "file": key, "expected": expected.get(key), "observed": actual.get(key)}
+            for key in changes(expected, actual)]
+
+
 def check(record, saved, observed):
     differences = []
     for (label, name), actual in sorted(observed.items()):
-        expected = saved["inventory"][label][name]
-        if isinstance(actual, str):
-            differences.append({"label": label, "patch": name, "reason": actual})
-            continue
-        for key in changes(expected, actual):
-            differences.append({"label": label, "patch": name, "file": key,
-                                "expected": expected.get(key), "observed": actual.get(key)})
+        differences.extend(file_differences(label, name, saved["inventory"][label][name], actual))
     report = {"decision_id": saved["id"], "direction": saved["direction"]}
     if differences:
         # A newer valid prefix can also make the choice stale. Return diagnostic
@@ -105,3 +111,46 @@ def evaluate(record, specs, direction, rollback_started, saved_path=None, expect
     if saved is None:
         return prepare(record, observed, direction, rollback_started)
     return check(record, saved, observed)
+
+
+def assess(record, path, specs, expected_id=None):
+    """Match fresh content against the exact permitted effect of one saved step."""
+    saved = load_decision(record, path)
+    if not id_matches(saved, expected_id):
+        return {"outcome": "hold", "reason": "expected-decision-id-mismatch", "decision_id": saved["id"]}
+    roots = bindings(specs, record["manifest"]["sites"])
+    observed, _ = observations(record, roots)
+    step = saved["next"]
+    selected = step["label"], step["patch"]
+    label, name = selected
+    before = saved["inventory"][label][name]
+    row = record["targets"][label][name]
+    slot = row["rollback_slot"]
+    # Forward rehearsal recorded the actual installer's target and slot image.
+    # Restoration changes the target alone; every saved copy must remain intact.
+    after = row["after"] if saved["direction"] == "resume" else {**before, "target": before[slot]}
+    actual = observed[selected]
+    selected_diffs = file_differences(label, name, after, actual)
+    collateral = []
+    for (other_label, patch), other in sorted(observed.items()):
+        if (other_label, patch) != selected:
+            collateral.extend(file_differences(other_label, patch, saved["inventory"][other_label][patch], other))
+    unavailable = sum(isinstance(value, str) for value in observed.values())
+    outcome = "diverged"
+    if unavailable:
+        outcome = "unavailable"
+    elif not collateral:
+        if not selected_diffs:
+            outcome = "matched-effect"
+        elif actual == before:
+            outcome = "unchanged"
+        elif (saved["direction"] == "resume" and slot not in before
+              and actual == {**after, "target": before["target"]}):
+            outcome = "backup-only"
+    return {"decision_id": saved["id"], "direction": saved["direction"], "outcome": outcome,
+            "selected": {"label": label, "patch": name}, "targets_read": len(observed) - unavailable,
+            "expected_changes": [{"file": key, "before": before.get(key), "after": after.get(key)}
+                                 for key in changes(before, after)],
+            "recovery_copy": {"file": slot, "before": before.get(slot), "expected": after[slot],
+                              "observed": actual.get(slot) if isinstance(actual, dict) else None},
+            "selected_differences": selected_diffs, "collateral_differences": collateral}

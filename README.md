@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.3.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.4.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -368,3 +368,26 @@ A successful recheck rebuilds the saved decision from the plan, checks the local
 A decision is limited to 192 KiB. Use `check-recovery --expect-id HASH` with a decision ID retained through a trusted channel to detect substitution. A checksum identifies the contents; anyone with the plan and matching inventory can reproduce it. Confirmation covers observed file contents on the supplied copies. It cannot identify an intervening change that restored identical bytes, lock a target, or reserve disk space. For forward changes, use the separate `wave` command to check the current canary and recovery budget. Neither recovery command applies the step.
 
 Run `python3 tests/test_rehearsal_decisions.py` to reproduce the positive and negative cases. The test reads the FIFO recovery copy independently and compares it with the original fixture bytes, confirms the selected restore after relocating the copies, then advances the router with the real installer on a disposable copy. The old decision must hold. Other cases replace a backup with different bytes of the same length, remove it, or add an unrelated worker backup; each change must withhold the step and identify the affected file. Exit 0 means a decision was prepared or confirmed, 1 indicates a hold, and 2 indicates invalid input.
+
+### Assess the outcome of one recovery step
+
+Rehearsal 2.4 adds a read-only post-step check. Use the saved recovery decision you prepared before the operation. Once the operator has taken fresh offline copies, compare the entire fleet with the exact effect that decision predicted:
+
+```bash
+python3 tools/rehearse.py assess-recovery first.json restore.json canary=/after/a worker=/after/b
+```
+
+The assessor rebuilds the saved decision and checks its plan and installer identities. For a resume, the expected source and recovery slot come from the installer's rehearsed after-image. For a rollback, the expected target is the hash of the recorded recovery file, and the recovery file itself must remain intact. All other named sources and recovery slots must exactly match the inventory saved in the decision. The report lists the selected patch, expected file changes, recovery-copy hash, and any differences on the selected target or elsewhere in the fleet. It issues no action instructions. An independently retained decision ID can be supplied with `--expect-id HASH`.
+
+| Outcome | What the fresh copies establish |
+| --- | --- |
+| `matched-effect` | The complete observed inventory equals the one-step prediction. |
+| `unchanged` | The observed inventory equals the saved pre-step inventory. An intervening operation that restored identical bytes is indistinguishable. |
+| `backup-only` | The selected forward step's new recovery slot is present and the target still has its old bytes. An interrupted write or a later restoration can leave this image. |
+| `diverged` | The complete readable inventory has a different combination of file hashes. A correct target with a missing backup, a subsequent valid worker transition, or collateral drift prevents a one-step match. |
+| `unavailable` | At least one target could not be read safely. The report identifies the affected site and patch. |
+| `hold` | A plan, installer, or supplied decision-ID gate stopped the assessment. |
+
+Exit 0 means `matched-effect`. Other observed outcomes and policy holds exit 1. Invalid inputs exit 2. The observation covers the named files in the supplied copies. Matching bytes establish neither an actor nor a time of execution. Gateway behavior, available storage, filesystem permissions and changes outside those files require separate evidence.
+
+**Reproduce the decision boundary.** Run `python3 tests/test_rehearsal_decisions.py`. It starts with one FIFO install, confirms the next router decision, and runs the actual router installer on a disposable target. The observed target and new backup match the independent byte hashes. Removing that backup makes the assessment diverge even though the target hash remains correct. In a second branch of the test, applying the next worker change produces a valid later fleet state and still fails the exact-one-step check. The restore test compares the result with the independently retained original bytes and requires the saved backup to survive. The earlier `check-recovery` command continues to answer whether the preconditions for acting still hold.
