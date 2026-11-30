@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.4 assesses the exact effect of a single saved recovery decision against fresh offline fleet copies, including the target, retained or created backup, and collateral file differences.
+
 - Rehearsal 2.3 prepares a single resume or rollback step and rechecks the full observed fleet inventory before returning that step. Subsequent valid progress and changes to target or recovery bytes produce a localized hold.
 
 - Rehearsal 2.2 packages contiguous wave evidence from 2.1 and later, verifies its scope and expected inventories against a trusted plan, compares handoffs, and rechecks the latest boundary on fresh offline copies.
