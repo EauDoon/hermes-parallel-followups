@@ -63,13 +63,13 @@ def keys(value, names):
     require(isinstance(value, dict) and set(value) == set(names), "unexpected-fields")
 
 
-def read_json(path):
+def read_json(path, limit=MAX_FILE):
     def unique(pairs):
         result = dict(pairs)
         require(len(result) == len(pairs), "duplicate-json-key")
         return result
     try:
-        return json.loads(read_regular(path, MAX_FILE).decode("utf-8"), object_pairs_hook=unique)
+        return json.loads(read_regular(path, limit).decode("utf-8"), object_pairs_hook=unique)
     except Invalid:
         raise
     except (ValueError, RecursionError, OSError) as err:

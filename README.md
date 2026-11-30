@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.1.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.2.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -324,3 +324,30 @@ An admitted result lists only unfinished changes in the selected wave. A complet
 `attest --through-wave N` returns a portable receipt only when all targets and named recovery slots through N match their final images and every later site still matches its initial image. Its ID binds the plan, wave, and observed inventory hashes. Keep the receipt with the operator record. The next wave checks fresh snapshots again, even when the previous receipt passed.
 
 After an interrupted installer, a new backup beside an unchanged source can mean that the installer stopped just before its atomic replacement. An operator who already restored that target produces identical bytes. For this image, `recover` holds with `backup-written-or-target-restored`. If the operator knows rollback started, `recover first.json --rollback-started LABEL=PATH ...` checks the complete inventory and lists only outstanding restores. Unknown source or recovery hashes still hold. A blocked plan in `compare` reports its rehearsed transition count as withheld and returns an empty `rollout_order`.
+
+### Hand wave evidence to another operator
+
+Rehearsal 2.2 can package the receipts written by 2.1 and later. The recipient needs the same trusted plan. The bundle contains receipt hashes and wave numbers, and omits checkout paths, source text, operator identity, timestamps, and recovery budgets.
+
+Save each boundary report as it occurs. After the final wave in a handoff, package the files in wave order, starting at wave 1:
+
+```bash
+python3 tools/rehearse.py attest first.json --through-wave 1 canary=/copies1/a worker=/copies1/b > wave1.json
+python3 tools/rehearse.py attest first.json --through-wave 2 canary=/copies2/a worker=/copies2/b > wave2.json
+python3 tools/rehearse.py handoff first.json wave1.json > first-handoff.json
+python3 tools/rehearse.py handoff first.json wave1.json wave2.json > second-handoff.json
+```
+
+The packer accepts a raw `hermes.wave-attestation/v1` receipt, a passing `attest --through-wave` report, or a completed `wave` report. Every included wave must appear once in consecutive order. Each evidence input is limited to 128 KiB and each handoff to the plan's 24-wave maximum. Inspection validates the plan binding, wave scope, individual receipt checksums, and expected inventory hashes as well as the enclosing bundle ID. A valid wave with zero changed files still has its own receipt.
+
+```bash
+python3 tools/rehearse.py inspect-handoff first.json second-handoff.json --require-through 2
+python3 tools/rehearse.py compare-handoffs first.json first-handoff.json second-handoff.json
+python3 tools/rehearse.py verify-handoff first.json second-handoff.json --require-through 2 canary=/fresh/a worker=/fresh/b
+```
+
+`compare-handoffs` identifies an advance, rewind, or the same boundary. It reports which sites changed checkpoint and the expected source or recovery-file differences between those checkpoints. It can show a wave advance with no byte changes. `verify-handoff` additionally reads every named target and recovery file in freshly supplied copies at the last included boundary. A mismatch gives file-level differences and a hold, without issuing a replacement receipt. Earlier receipts are checked against their expected plan states.
+
+**Trust and freshness.** The plan and wave determine the valid inventory and receipt hashes. Anyone holding the plan can reconstruct them without witnessing a rollout. Historical inspection proves consistency with that plan. Producer identity, the date of observation and chain of custody require independent evidence. To detect substitution, pass `--expect-id` with an ID retained or conveyed through a trusted channel. To detect an otherwise valid shorter history, pass `--require-through N`. Fresh verification establishes agreement only for the offline copies supplied during that read. Budget figures in a completed-wave report are discarded when packaging the receipt. The handoff attests source and recovery-file images.
+
+A complete observed wave now returns its boundary receipt even if a refreshed budget has fallen below reserve. The response retains the reserve findings, sets `reserve_met` to false, and lists zero eligible actions. The same budget on an unfinished wave can still block further work. Invalid or corrupted handoff input exits 2. Policy holds and fresh mismatches exit 1. Successful historical inspection or fresh verification exits 0.

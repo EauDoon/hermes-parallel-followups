@@ -23,6 +23,12 @@ def boundary_phases(record, wave, current_phase):
     return phases
 
 
+def boundary_receipt(record, wave, inventory):
+    receipt = {"format": "hermes.wave-attestation/v1", "plan_id": record["id"],
+               "through_wave": wave, "inventory_sha256": checksum(inventory)}
+    return {**receipt, "id": checksum(receipt)}
+
+
 def attest_wave(record, observed, wave):
     phases = boundary_phases(record, wave, "after")
     differences = compare_images(record, observed, phases)
@@ -31,9 +37,7 @@ def attest_wave(record, observed, wave):
     if not differences:
         inventory = {label: {name: observed[label, name] for name in record["targets"][label]}
                      for label in phases}
-        receipt = {"format": "hermes.wave-attestation/v1", "plan_id": record["id"],
-                   "through_wave": wave, "inventory_sha256": checksum(inventory)}
-        report["receipt"] = {**receipt, "id": checksum(receipt)}
+        report["receipt"] = boundary_receipt(record, wave, inventory)
     return report
 
 
@@ -110,8 +114,11 @@ def admission(record, observed, sizes, wave, volumes):
     remaining = [key for key in order[progress["completed"]:] if key[0] in members]
     volumes = capacity_report(record, members, remaining, sizes, volumes)
     report["volumes"] = volumes
-    if any(v["failures"] for v in volumes):
-        return {**report, "reason": "insufficient-recovery-reserve", "withheld_transitions": len(remaining)}
+    report["reserve_met"] = not any(v["failures"] for v in volumes)
     if not remaining:
+        # A budget affects prospective writes. It cannot invalidate source bytes
+        # already observed at an exact boundary. Keep its findings for review.
         return {**report, "state": "complete", "attestation": attest_wave(record, observed, wave)}
+    if not report["reserve_met"]:
+        return {**report, "reason": "insufficient-recovery-reserve", "withheld_transitions": len(remaining)}
     return {**report, "state": "admitted", "eligible": entries(record, remaining)}
