@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Compare selected local Hermes checkouts. Never installs patches or contacts gateways."""
+import argparse
+import collections
+import json
+from pathlib import Path
+import re
+import sys
+
+from inspect_gateway import TARGETS, inspect_target
+
+FORMAT = "hermes.fleet-preflight/v1"
+PROFILES = {"base": {"debounce": "UNPATCHED", "router": "UNPATCHED"},
+            "fifo": {"debounce": "CURRENT", "router": "UNPATCHED"},
+            "parallel": {"debounce": "CURRENT", "router": "CURRENT"}}
+STATES = {"CURRENT", "PREVIOUS", "UNPATCHED", "MALFORMED", "UNRECOGNIZED", "EDITED"}
+SLOTS = ("backup_slots", "upgrade_slots", "reverse_slots")
+
+
+def summarize(report):
+    fields = dict(line.split(": ", 1) for line in report["details"] if ": " in line)
+    state = report["result"].removeprefix("STATUS ")
+    ok = report["exit_code"] == 0 and report["result"].startswith("STATUS ") and state in STATES
+    digest = fields.get("target_sha256", "")
+    slots = {}
+    for family in SLOTS:
+        value = fields.get(family, "")
+        if re.fullmatch(r"[0-8]/8", value):
+            slots[family] = 8 - int(value[0])
+    source = fields.get("source", "")
+    verdict = ("matched" if source.startswith("matches pinned revision ") else
+               "different" if source.startswith("differs from pinned revision ") else "unknown")
+    complete = ok and bool(re.fullmatch("[a-f0-9]{64}", digest)) and len(slots) == 3
+    return {"state": state if complete else "UNAVAILABLE", "source": verdict if complete else "unknown",
+            "sha256": digest if complete else None, "free_slots": slots if complete else {}}
+
+
+def read_baseline(path):
+    with path.open("rb") as stream:
+        data = stream.read(262145)
+    if len(data) > 262144:
+        raise ValueError("baseline too large")
+    report = json.loads(data)
+    if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
+        raise ValueError("not a fleet report")
+    rows = {}
+    for row in report["targets"]:
+        if not isinstance(row, dict) or not isinstance(row.get("label"), str) or row.get("patch") not in ("debounce", "router"):
+            raise ValueError("invalid baseline target")
+        key = row["label"], row["patch"]
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", key[0]) or key in rows or len(rows) >= 48:
+            raise ValueError("invalid or repeated baseline target")
+        if (row.get("state") not in STATES | {"UNAVAILABLE"} or row.get("source") not in {"matched","different","unknown"}
+                or not isinstance(row.get("free_slots"), dict)
+                or (row["state"] != "UNAVAILABLE" and not re.fullmatch(r"[a-f0-9]{64}", row.get("sha256") or ""))):
+            raise ValueError("invalid baseline fields")
+        if row["state"] == "UNAVAILABLE":
+            if row.get("sha256") is not None or row["free_slots"]:
+                raise ValueError("invalid unavailable target")
+        elif set(row["free_slots"]) != set(SLOTS) or not all(type(v) is int and 0 <= v <= 8 for v in row["free_slots"].values()):
+            raise ValueError("invalid baseline slots")
+        rows[key] = row
+    return rows
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    p.add_argument("--patch", choices=("both","debounce","router"), default="both")
+    p.add_argument("--expect", choices=PROFILES)
+    p.add_argument("--require-pinned", action="store_true")
+    p.add_argument("--min-free-slots", type=int, choices=range(9), default=0)
+    p.add_argument("--baseline", type=Path, help="previous JSON report, same labels and selection")
+    p.add_argument("--fail-on-drift", action="store_true")
+    p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
+    p.add_argument("--format", choices=("table","json","jsonl"), default="table")
+    a = p.parse_args(argv)
+    if len(a.checkouts) > 24 or (a.fail_on_drift and not a.baseline):
+        p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
+    sites = {}
+    for spec in a.checkouts:
+        label, eq, path = spec.partition("=")
+        if not eq or not path or not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", label) or label in sites:
+            p.error("expected unique LABEL=PATH (letters, digits, dot, dash or underscore)")
+        sites[label] = Path(path)
+    try:
+        baseline = read_baseline(a.baseline) if a.baseline else None
+    except (OSError, ValueError, TypeError, RecursionError):
+        p.error("cannot read a valid fleet baseline")
+    selected = [t for t in TARGETS if a.patch in ("both", t[0])]
+    if baseline is not None and set(baseline) != {(label, t[0]) for label in sites for t in selected}:
+        p.error("baseline labels and patch selection must match exactly")
+    rows = []
+    for label, root in sorted(sites.items()):
+        for target in selected:
+            name = target[0]
+            row = summarize(inspect_target(root, *target, timeout=a.timeout))
+            reasons = []
+            if row["state"] == "UNAVAILABLE":
+                reasons.append("inspection-unavailable")
+            if a.expect and row["state"] != PROFILES[a.expect][name]:
+                reasons.append("profile-mismatch")
+            if a.require_pinned and row["source"] != "matched":
+                reasons.append("source-not-pinned")
+            if any(n < a.min_free_slots for n in row["free_slots"].values()):
+                reasons.append("recovery-capacity")
+            changed = [] if baseline is None else [f for f in row if row[f] != baseline[label, name][f]]
+            if changed and a.fail_on_drift:
+                reasons.append("baseline-drift")
+            rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
+    summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
+               "changed": sum(bool(r["changed"]) for r in rows),
+               "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if a.format == "json":
+        print(json.dumps({"format": FORMAT, "summary": summary, "targets": rows}, indent=2))
+    elif a.format == "jsonl":
+        for row in rows:
+            print(json.dumps({"format": FORMAT, "target": row}))
+        print(json.dumps({"format": FORMAT, "summary": summary}))
+    else:
+        for r in rows:
+            print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
+                  "gate=" + (",".join(r["reasons"]) or "pass"))
+        print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+    return int(bool(summary["blocked"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
