@@ -160,6 +160,88 @@ class RecoveryDecisionTests(unittest.TestCase):
         self.assertEqual(result["reason"], "installer-set-changed")
         self.assertNotIn("next", result)
 
+    def assess(self, *flags, expected=0):
+        report = decoded(call("assess-recovery", self.plan, self.decision, *flags, *self.bind(self.root)), expected)
+        self.assertNotIn("next", report)
+        self.assertNotIn("resume", report)
+        self.assertNotIn("rollback", report)
+        return report
+
+    def test_assess_resume_requires_the_exact_source_and_named_backup(self):
+        decision = self.prepare("resume")
+        self.assertEqual(self.check("resume")["decision"], "confirmed")
+        self.assertEqual(self.assess(expected=1)["outcome"], "unchanged")
+        self.install(self.root, ROUTER, RUN)
+        post = inventory(self.root)
+        result = self.assess("--expect-id", decision["id"])
+        self.assertEqual((result["outcome"], result["targets_read"]), ("matched-effect", 4))
+        self.assertEqual(inventory(self.root), post)
+        selected = self.root / "canary" / RUN
+        original = (self.before / "canary" / RUN).read_bytes()
+        expected = {"install1": hashlib.sha256(original).hexdigest(),
+                    "target": hashlib.sha256(selected.read_bytes()).hexdigest()}
+        self.assertEqual({d["file"]: d["after"] for d in result["expected_changes"]}, expected)
+        self.assertEqual(result["recovery_copy"]["expected"], expected["install1"])
+        backup = selected.with_name("run.py.bak-pre-overflowrouter")
+        self.assertEqual(backup.read_bytes(), original)
+        backup.unlink()
+        result = self.assess(expected=1)
+        self.assertEqual(result["outcome"], "diverged")
+        self.assertEqual([r["file"] for r in result["selected_differences"]], ["install1"])
+        self.assertEqual(result["collateral_differences"], [])
+
+    def test_forward_backup_only_and_extra_valid_worker_step(self):
+        self.prepare("resume")
+        router = self.root / "canary" / RUN
+        backup = router.with_name("run.py.bak-pre-overflowrouter")
+        shutil.copyfile(router, backup)
+        incomplete = self.assess(expected=1)
+        self.assertEqual(incomplete["outcome"], "backup-only")
+        self.assertEqual([d["file"] for d in incomplete["selected_differences"]], ["target"])
+        # Real installer reuses that identical backup and produces the target.
+        self.install(self.root, ROUTER, RUN)
+        self.assertEqual(self.assess()["outcome"], "matched-effect")
+        worker = self.root / "group" / BASE
+        applied = subprocess.run([sys.executable, "-I", "-B", str(DEBOUNCE), str(worker)], capture_output=True)
+        self.assertEqual(applied.returncode, 0, applied.stdout)
+        self.assertEqual(decoded(call("recover", self.plan, *self.bind(self.root)))["completed"], 3)
+        extra = self.assess(expected=1)
+        self.assertEqual((extra["outcome"], extra["selected_differences"]), ("diverged", []))
+        self.assertEqual({(d["label"], d["file"]) for d in extra["collateral_differences"]},
+                         {("group", "target"), ("group", "install1")})
+
+    def test_rollback_uses_original_bytes_and_requires_retained_evidence(self):
+        step = self.prepare("rollback")["next"]
+        target = self.root / "canary" / step["target"]
+        saved_copy = self.root / "canary" / step["recovery_file"]
+        original = (self.before / "canary" / BASE).read_bytes()
+        self.assertEqual(saved_copy.read_bytes(), original)
+        target.write_bytes(saved_copy.read_bytes())
+        result = self.assess()
+        self.assertEqual(result["outcome"], "matched-effect")
+        self.assertEqual(result["expected_changes"], [{"file": "target", "before": step["source_before_sha256"],
+                                                        "after": hashlib.sha256(original).hexdigest()}])
+        saved_copy.write_bytes(bytes(b ^ 1 for b in original))
+        result = self.assess(expected=1)
+        self.assertEqual(result["outcome"], "diverged")
+        self.assertNotEqual(result["recovery_copy"]["expected"], result["recovery_copy"]["observed"])
+
+    def test_assessment_refuses_unavailable_scope_wrong_id_and_forged_record(self):
+        packet = self.prepare("rollback")
+        target = self.root / "canary" / BASE
+        missing = self.root / "group" / RUN
+        target.write_bytes((self.before / "canary" / BASE).read_bytes())
+        missing.unlink()
+        unavailable = self.assess(expected=1)
+        self.assertEqual((unavailable["outcome"], unavailable["targets_read"]), ("unavailable", 3))
+        self.assertEqual(unavailable["collateral_differences"][0]["reason"], "missing-target")
+        self.assertEqual(self.assess("--expect-id", "0" * 64, expected=1)["outcome"], "hold")
+        packet["next"]["expected_sha256"] = "0" * 64
+        save(self.decision, rehash(packet))
+        malformed = call("assess-recovery", self.plan, self.decision, *self.bind(self.root))
+        self.assertEqual(malformed.returncode, 2)
+        self.assertIn("decision-inconsistent-with-plan", malformed.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
