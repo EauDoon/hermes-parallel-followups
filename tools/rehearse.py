@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+import rehearsal_decision
 import rehearsal_handoff
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
@@ -39,7 +40,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.2.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.3.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -66,6 +67,16 @@ def main(argv=None):
             sub.add_argument("--against", choices=("before", "after"), default="before")
         if name == "drill":
             sub.add_argument("--after", type=int, required=True, metavar="COUNT")
+    for name, description in (("prepare-recovery", "select one resume or rollback step from offline copies"),
+                              ("check-recovery", "recheck a previously selected step on fresh offline copies")):
+        sub = commands.add_parser(name, help=description)
+        sub.add_argument("plan", type=Path)
+        if name == "check-recovery":
+            sub.add_argument("saved", type=Path, metavar="DECISION")
+            sub.add_argument("--expect-id", help="trusted recovery decision ID obtained separately")
+        sub.add_argument("--direction", choices=("resume", "rollback"), required=True)
+        sub.add_argument("--rollback-started", action="store_true", help="operator confirms rollback began")
+        sub.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     pack = commands.add_parser("handoff", help="package consecutive wave receipts for an offline reviewer")
     pack.add_argument("plan", type=Path)
     pack.add_argument("receipts", type=Path, nargs="+", metavar="RECEIPT")
@@ -102,8 +113,12 @@ def main(argv=None):
                 code = int(not assessment["ready"])
             elif not assessment["ready"] and args.command != "drift":
                 result, code = {"state": "hold", "reason": "blocked-rehearsal", "waves": assessment["waves"]}, 1
-            elif args.command in {"recover", "drill", "wave"} and record["installers"] != installer_digests():
+            elif args.command in {"recover", "drill", "wave", "prepare-recovery", "check-recovery"} and record["installers"] != installer_digests():
                 result, code = {"state": "hold", "reason": "installer-set-changed"}, 1
+            elif args.command in {"prepare-recovery", "check-recovery"}:
+                result = rehearsal_decision.evaluate(record, args.checkouts, args.direction, args.rollback_started,
+                                                     getattr(args, "saved", None), getattr(args, "expect_id", None))
+                code = int(result.get("decision") == "hold")
             elif args.command == "handoff":
                 result = rehearsal_handoff.bundle(record, args.receipts)
             elif args.command == "compare-handoffs":
@@ -142,6 +157,8 @@ def main(argv=None):
                     if args.command == "attest":
                         result["attestation"] = "passed" if not differences else "failed"
                     code = int(bool(differences))
+            if args.command in {"prepare-recovery", "check-recovery"} and result.get("state") == "hold":
+                result.setdefault("decision", "hold")
             if args.command == "wave":
                 result.setdefault("wave", args.wave)
                 result.setdefault("eligible", [])

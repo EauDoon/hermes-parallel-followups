@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.2.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.3.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -351,3 +351,20 @@ python3 tools/rehearse.py verify-handoff first.json second-handoff.json --requir
 **Trust and freshness.** The plan and wave determine the valid inventory and receipt hashes. Anyone holding the plan can reconstruct them without witnessing a rollout. Historical inspection proves consistency with that plan. Producer identity, the date of observation and chain of custody require independent evidence. To detect substitution, pass `--expect-id` with an ID retained or conveyed through a trusted channel. To detect an otherwise valid shorter history, pass `--require-through N`. Fresh verification establishes agreement only for the offline copies supplied during that read. Budget figures in a completed-wave report are discarded when packaging the receipt. The handoff attests source and recovery-file images.
 
 A complete observed wave now returns its boundary receipt even if a refreshed budget has fallen below reserve. The response retains the reserve findings, sets `reserve_met` to false, and lists zero eligible actions. The same budget on an unfinished wave can still block further work. Invalid or corrupted handoff input exits 2. Policy holds and fresh mismatches exit 1. Successful historical inspection or fresh verification exits 0.
+
+### Recheck one selected recovery step
+
+Rehearsal 2.3 addresses a shift handoff between inspecting an interruption and preparing to act. A saved `recover` report describes the whole choice at the time of inspection. On the two-wave regression fixture, after FIFO changes and before the router changes, the first inverse restores FIFO. After a later router change, the correct first inverse restores the router. The original report still names FIFO. The commands below save one selected step and check whether that particular choice still fits fresh offline copies.
+
+```bash
+python3 tools/rehearse.py prepare-recovery first.json --direction rollback canary=/initial/a worker=/initial/b > restore.json
+python3 tools/rehearse.py check-recovery first.json restore.json --direction rollback canary=/fresh/a worker=/fresh/b
+```
+
+Preparation selects the first remaining step in the chosen `resume` or `rollback` direction. The decision records the plan ID, direction, rollback premise, recognized progress, and the hashes of every named source and recovery slot in the fleet. The `next` record includes the expected current source hash and the resulting target hash. A rollback also names the exact recovery file and its required hash. Existing portable V2 plans work without conversion.
+
+A successful recheck rebuilds the saved decision from the plan, checks the local installer digests, and reads the operator-bound copies again. The only proposed action in its output is the same single step. A changed target, missing or replaced recovery copy, or later valid rollout step returns a hold with file-level differences and no substitute action. Choose a new decision explicitly after reviewing the changed state. If an observed backup can represent either an interrupted install or an actual restoration, both commands default to a hold. Use `--rollback-started` on both commands only when the operator knows rollback began. This choice permits rollback guidance only.
+
+A decision is limited to 192 KiB. Use `check-recovery --expect-id HASH` with a decision ID retained through a trusted channel to detect substitution. A checksum identifies the contents; anyone with the plan and matching inventory can reproduce it. Confirmation covers observed file contents on the supplied copies. It cannot identify an intervening change that restored identical bytes, lock a target, or reserve disk space. For forward changes, use the separate `wave` command to check the current canary and recovery budget. Neither recovery command applies the step.
+
+Run `python3 tests/test_rehearsal_decisions.py` to reproduce the positive and negative cases. The test reads the FIFO recovery copy independently and compares it with the original fixture bytes, confirms the selected restore after relocating the copies, then advances the router with the real installer on a disposable copy. The old decision must hold. Other cases replace a backup with different bytes of the same length, remove it, or add an unrelated worker backup; each change must withhold the step and identify the affected file. Exit 0 means a decision was prepared or confirmed, 1 indicates a hold, and 2 indicates invalid input.

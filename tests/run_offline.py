@@ -13,7 +13,7 @@ CHECKS = (
     "test_validate_upstream.py", "test_debounce_flush.py", "test_installer_parity.py",
     "test_installed_hermes_guard.py", "test_versioning.py", "test_recovery_slots.py",
     "test_inspect_gateway.py", "test_fleet_preflight.py", "test_rehearsal.py", "test_rehearsal_waves.py",
-    "test_rehearsal_handoff.py", "test_installer_generations.py", "test_installer_status.py", "test_installer_diff.py",
+    "test_rehearsal_handoff.py", "test_rehearsal_decisions.py", "test_installer_generations.py", "test_installer_status.py", "test_installer_diff.py",
 )
 # Documented in the README as separate from the offline suite because they
 # import a patched Hermes from HERMES_ROOT (default /opt/hermes);
@@ -86,7 +86,7 @@ def main():
     for name in CHECKS:
         print(f"\nRunning {name}", flush=True)
         # Rehearsal acceptance repeatedly starts both installers in fresh processes.
-        timeout = 180 if name in {"test_rehearsal.py", "test_rehearsal_waves.py", "test_rehearsal_handoff.py"} else 60
+        timeout = 180 if name.startswith("test_rehearsal") else 60
         try:
             result = subprocess.run([sys.executable, str(ROOT / "tests" / name)],
                                     cwd=ROOT, check=False, timeout=timeout)
