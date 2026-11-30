@@ -224,3 +224,22 @@ A release that changes the router's injected block is an upgrade for every exist
 MIT. See [LICENSE](LICENSE).
 
 Hermes Agent is MIT licensed, Copyright (c) 2025 Nous Research. These patches are a derivative work and quote small portions of that source for context. They are an independent contribution and are not affiliated with or endorsed by Nous Research.
+
+### Preflight multiple checkouts without changing them
+
+Run `python3 tools/fleet_preflight.py staging=/path/to/hermes --expect fifo --format json`.
+This local operator checks up to 24 labeled roots. Select just the optional router
+with `--patch router`; compare an installation against the base, FIFO-only, or
+parallel profile with `--expect`. Use `--require-pinned` for reconstructed
+source identity and `--min-free-slots 1` for recovery headroom in each slot
+family. Target hashes identify changes independently of the layout name. Save
+JSON stdout, then pass it back with `--baseline FILE` to identify changed
+fields per target; `--fail-on-drift` makes any change fail the gate. Baselines
+must cover the same names and patches. A changed digest does not establish
+malicious modification or runtime behavior. Use table output for a summary
+or `--format jsonl` for one path-redacted record per target plus totals.
+The default timeout is 15 seconds per installer; an unavailable target fails
+the gate without hiding its peers. Exit 0 means the requested checks passed,
+1 means a target failed, 2 means invalid arguments or baseline. Labels are
+included verbatim: choose non-sensitive ones. No patches, gateway or live
+messages are run by the preflight.
