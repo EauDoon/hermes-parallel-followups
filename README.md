@@ -10,6 +10,8 @@ You run a Hermes gateway from a source checkout, you set `display.busy_input_mod
 
 The patches are verified against one Hermes revision, `d7b36070`. The installers refuse any layout they do not recognize and change nothing, so the check in step 1 is safe on any checkout. Hermes v0.22.5 is known to be refused. See [Compatibility before installation](#compatibility-before-installation).
 
+For fleets, see [Offline deployment rehearsal V2](#offline-deployment-rehearsal-v2) to rehearse changes and obtain a rollback plan on copies first.
+
 ## Install in three steps
 
 You need Python 3.10 or newer and no other dependency. Replace `/path/to/hermes` with the Hermes source directory that contains `gateway/`.
@@ -243,3 +245,54 @@ the gate without hiding its peers. Exit 0 means the requested checks passed,
 1 means a target failed, 2 means invalid arguments or baseline. Labels are
 included verbatim: choose non-sensitive ones. No patches, gateway or live
 messages are run by the preflight.
+
+## Offline deployment rehearsal V2
+
+Previously, `fleet_preflight.py` could compare the current patch layout with a profile. Operators still had to establish which files an upgrade would produce, which backups it would consume, and where to resume after an interruption. The V2 workflow takes a rollout manifest and offline copies of the checkouts, rehearses both installers, and saves the before, after, and recovery-file hashes. It runs no gateway and has no command for changing the supplied checkout.
+
+Create a manifest like this and keep it outside your input copies. Each label is bound explicitly on the command line, so the same plan can move between machines.
+
+```json
+{
+  "format": "hermes.rollout/v2",
+  "sites": [
+    {"label": "canary", "profile": "fifo", "wave": 1, "require_pinned": true},
+    {"label": "worker", "profile": "parallel", "wave": 2, "require_pinned": true}
+  ]
+}
+```
+
+```bash
+python3 tools/rehearse.py plan --manifest rollout.json canary=/copies/a worker=/copies/b > first.json
+python3 tools/rehearse.py show first.json
+python3 tools/rehearse.py drill first.json --after 1
+python3 tools/rehearse.py drift first.json canary=/copies/a worker=/copies/b
+python3 tools/rehearse.py recover first.json canary=/fresh/a worker=/fresh/b
+python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
+```
+
+**Rehearsal and review**
+
+1. Assign each site a target profile (`base`, `fifo`, or `parallel`), a consecutive wave starting at 1, and a pinned-source policy. The manifest accepts up to 24 distinct labels. Clearing `require_pinned` allows a recognized layout to be rehearsed against different source bytes.
+2. `plan` copies only the two known target files and their named recovery slots into a private temporary directory. It runs this repository's installers on the copies, checks the resulting layout, and records the exact file hashes. Source files are compiled and inspected without importing them. Host permissions, service availability and runtime behavior need separate checks.
+3. For each change, the planner restores its pre-change target from the actual recovery file on the temporary copy, compares bytes, and inspects the original generation again. This covers upgrades of previously released injections as well as installs and removals.
+4. `show` lists the chosen recovery slot, whether the installer creates or reuses it, and the free space remaining in that eight-slot family. An upgrade whose initial backup is missing can occupy the ordinary backup slot. Exhaustion blocks the site.
+5. Wave gates show where rollout would stop. A failed site blocks its wave and holds later waves. Members of each wave are ordered by label. For a parallel profile, FIFO precedes the router. When the router is being removed, it precedes the FIFO transition. Every wave must rehearse successfully before the tool returns forward or rollback guidance.
+
+**Interruption, recovery, and comparison**
+
+6. `drill --after N` models interruption after N rehearsed target changes. It lists completed and remaining work and the exact recovery file and expected hash for each inverse step in reverse order. The earlier rehearsal proved these restore operations on disposable inputs.
+7. `drift` compares a fresh offline copy with the initial image. `--against after` selects the final image. Differences identify individual target or recovery-slot hashes, including a replaced backup at the same occupied slot.
+8. `recover` works in a fresh process using the saved plan and a new set of operator-supplied copies. A matching rollout prefix gives forward and rollback steps. An unknown image or out-of-order change holds the rollout. After a recognizable partial rollback, it lists only outstanding restores and requires a new forward plan. A restored target with a reused backup can be byte-identical to its initial image. The report describes observable state.
+9. `attest` checks every expected post-rollout source and recovery file. A passing report binds those observations to the plan ID. Source drift, missing targets, or changed backups produce a failed attestation.
+10. Rehearse a different manifest on the original copies into `second.json`, then run `python3 tools/rehearse.py compare first.json second.json`. The comparison shows both wave gates and ordered transitions and the difference in new recovery slots. Both plans must use identical source images, recovery inventories, and installer hashes.
+
+**Migration and evidence**
+
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the new workflow as 2.0.0. Its portable plan uses `hermes.rehearsal/v2`.
+
+Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
+
+Inputs must be stationary regular files, with real directories beneath the selected checkout. Each file is limited to 2 MiB and each target plus its recovery slots to 16 MiB. Use a temporary directory outside every input checkout. The planner never follows a recovery symlink, executes supplied source or manifest instructions, or invokes a live service. A process killed during rehearsal can leave its private temporary directory behind. Rerunning from the same inputs reproduces the plan. Exit 0 indicates success, 1 a blocked rehearsal or unmet observation, and 2 invalid input.
+
+The offline runner includes `tests/test_rehearsal.py`. It exercises all ten tasks using CLI subprocesses, CRLF fixtures, a previous router generation, a restore with and without the original backup, stale installers, altered plans, and recovery-slot failures. Hosted CI runs the suite across the existing Linux/Windows Python matrix.

@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- The offline fleet rehearsal workflow 2.0.0 takes profile and wave manifests, exercises the installers on temporary copies, verifies exact rollback from recovery slots, compares rollout alternatives, and checks drift, restart recovery and final state against a portable V2 plan. The standalone installer contract is unchanged.
+
 - Release verification and `--notes` preserve fenced examples verbatim. Sample headings or tag links inside backtick or tilde fences cannot create or validate a release.
 
 - `--diff` on both installers: runs exactly what `--check` runs, prints the
