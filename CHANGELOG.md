@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.1 admits one rollout wave from fresh offline observations and an explicit shared-volume recovery budget. Wave-boundary attestations cover completed and untouched sites in a portable receipt.
+
 - The offline fleet rehearsal workflow 2.0.0 takes profile and wave manifests, exercises the installers on temporary copies, verifies exact rollback from recovery slots, compares rollout alternatives, and checks drift, restart recovery and final state against a portable V2 plan. The standalone installer contract is unchanged.
 
 - Release verification and `--notes` preserve fenced examples verbatim. Sample headings or tag links inside backtick or tilde fences cannot create or validate a release.
@@ -64,6 +66,8 @@ All notable changes to the two installers are recorded here. The format follows 
   promoted.
 
 ### Fixed
+
+- Rehearsal recovery holds when a retained backup could mean either an interrupted installer or a restored source. Operators can explicitly confirm rollback and obtain remaining restore steps. Scenario comparison withholds execution order for a blocked fleet.
 
 - Both installers and `tools/inspect_gateway.py` no longer end in a traceback
   with exit code 1 when the console encoding cannot represent a character in

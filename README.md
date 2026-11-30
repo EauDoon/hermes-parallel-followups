@@ -289,10 +289,38 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the new workflow as 2.0.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.1.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
 Inputs must be stationary regular files, with real directories beneath the selected checkout. Each file is limited to 2 MiB and each target plus its recovery slots to 16 MiB. Use a temporary directory outside every input checkout. The planner never follows a recovery symlink, executes supplied source or manifest instructions, or invokes a live service. A process killed during rehearsal can leave its private temporary directory behind. Rerunning from the same inputs reproduces the plan. Exit 0 indicates success, 1 a blocked rehearsal or unmet observation, and 2 invalid input.
 
 The offline runner includes `tests/test_rehearsal.py`. It exercises all ten tasks using CLI subprocesses, CRLF fixtures, a previous router generation, a restore with and without the original backup, stale installers, altered plans, and recovery-slot failures. Hosted CI runs the suite across the existing Linux/Windows Python matrix.
+
+### Admit and attest one wave
+
+Rehearsal 2.1 reads saved 2.0 plans. A plan's static wave verdict means the transitions worked on disposable copies. To decide what a particular wave can do **now**, take fresh offline copies of every site and supply the recovery budget for their real volumes. This includes sites outside the wave so the gate can catch a changed canary or an early start elsewhere.
+
+Create `budget.json` with the operator-observed bytes available for retained backups, the bytes to keep in reserve, and the minimum number of free slots to leave in each affected patch's recovery family. Sites that draw on one volume belong together. Each plan label appears exactly once.
+
+```json
+{
+  "format": "hermes.recovery-budget/v1",
+  "volumes": [
+    {"id": "gateway-disk", "sites": ["canary", "worker"],
+     "available_bytes": 10485760, "reserve_bytes": 1048576, "min_free_slots": 1}
+  ]
+}
+```
+
+```bash
+python3 tools/rehearse.py wave first.json --wave 1 --budget budget.json canary=/fresh/a worker=/fresh/b
+python3 tools/rehearse.py attest first.json --through-wave 1 canary=/new/a worker=/new/b
+python3 tools/rehearse.py wave first.json --wave 2 --budget budget.json canary=/new/a worker=/new/b
+```
+
+An admitted result lists only unfinished changes in the selected wave. A completed wave returns a boundary attestation. A hold returns an empty `eligible` list. The gate verifies earlier waves against their post-change hashes, future waves against their original hashes, and the current wave against an ordered prefix. It forecasts backup space for unfinished changes on each shared volume. Already created or reused backups cost zero additional bytes. A volume can fail its byte reserve or an individual patch can fail its slot reserve. The budget covers retained recovery copies. Temporary installer files, filesystem overhead and other writers require separate allowances. Refresh the available-byte inputs after work or other disk usage.
+
+`attest --through-wave N` returns a portable receipt only when all targets and named recovery slots through N match their final images and every later site still matches its initial image. Its ID binds the plan, wave, and observed inventory hashes. Keep the receipt with the operator record. The next wave checks fresh snapshots again, even when the previous receipt passed.
+
+After an interrupted installer, a new backup beside an unchanged source can mean that the installer stopped just before its atomic replacement. An operator who already restored that target produces identical bytes. For this image, `recover` holds with `backup-written-or-target-restored`. If the operator knows rollback started, `recover first.json --rollback-started LABEL=PATH ...` checks the complete inventory and lists only outstanding restores. Unknown source or recovery hashes still hold. A blocked plan in `compare` reports its rehearsed transition count as withheld and returns an empty `rollout_order`.
