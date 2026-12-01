@@ -104,6 +104,84 @@ class WaveTests(unittest.TestCase):
         self.set_budget(available=required)
         self.assertEqual(self.wave()["volumes"][0]["additional_backup_bytes"], required)
 
+    def forecast(self, expect=0):
+        return decoded(call("forecast", self.plan, "--budget", self.budget, *self.bind), expect)
+
+    def test_forecast_replays_shared_volume_across_waves_and_restart(self):
+        self.create(profile="fifo")
+        a, b = [(root / BASE).stat().st_size for root in self.roots.values()]
+        self.set_budget(available=a + b + 17, reserve=17)
+        self.assertEqual(self.forecast()["state"], "fits")
+        self.set_budget(available=a + b + 16, reserve=17)
+        report = self.forecast(1)
+        self.assertEqual([w["state"] for w in report["waves"]], ["fits", "shortfall"])
+        self.assertEqual(report["first_failing_wave"], 2)
+        self.assertEqual(report["volumes"][0]["minimum_extra_bytes"], 1)
+        self.assertEqual(report["volumes"][0]["additional_backup_bytes"], a + b)
+        self.assertEqual(self.wave()["state"], "admitted")
+        self.apply("alpha", DEBOUNCE, BASE)
+        backup = self.roots["alpha"] / BASE.with_name("base.py.bak-pre-debouncefifo")
+        self.assertEqual(backup.stat().st_size, a)
+        self.set_budget(available=a + b + 16 - backup.stat().st_size, reserve=17)
+        fresh = self.forecast(1)
+        self.assertEqual(fresh["completed_transitions"], 1)
+        self.assertEqual(fresh["volumes"][0]["additional_backup_bytes"], b)
+        self.assertEqual(fresh["waves"][0]["state"], "no-pending-transitions")
+        self.assertEqual(fresh["waves"][1]["volumes"], self.wave(2, 1)["volumes"])
+        self.set_budget(available=b + 17, reserve=17)
+        self.assertEqual(self.forecast()["state"], "fits")
+        self.assertEqual(self.wave(2)["state"], "admitted")
+        self.apply("beta", DEBOUNCE, BASE)
+        self.set_budget(available=0, reserve=17)
+        done = self.forecast()
+        self.assertEqual((done["remaining_transitions"], done["volumes"][0]["minimum_extra_bytes"]), (0, 0))
+
+    def test_forecast_slots_reuse_and_conditional_volume_costs(self):
+        alpha = self.roots["alpha"] / BASE
+        # Eight occupied slots, including one reusable copy, leave zero free.
+        for i in range(1, 9):
+            suffix = "" if i == 1 else "." + str(i)
+            alpha.with_name(alpha.name + ".bak-pre-debouncefifo" + suffix).write_bytes(
+                alpha.read_bytes() if i == 7 else b"different")
+        self.create(profile="fifo")
+        def set_split(min_slots):
+            volumes = [dict(id="a", sites=["alpha"], available_bytes=100000,
+                            reserve_bytes=0, min_free_slots=min_slots),
+                       dict(id="b", sites=["beta"], available_bytes=0,
+                            reserve_bytes=0, min_free_slots=0)]
+            self.budget.write_text(json.dumps({"format": "hermes.recovery-budget/v1", "volumes": volumes}),
+                                   encoding="utf-8")
+        set_split(1)
+        report = self.forecast(1)
+        self.assertEqual(report["first_failing_wave"], 1)
+        first, later = report["waves"]
+        self.assertEqual(first["volumes"], self.wave(expect=1)["volumes"])
+        self.assertEqual(first["volumes"][0]["additional_backup_bytes"], 0)
+        self.assertEqual(first["volumes"][0]["failures"][0]["reason"], "slot-reserve")
+        self.assertEqual((later["state"], later["conditional_on_resolving_wave"]), ("conditional", 1))
+        self.assertEqual(report["volumes"][0]["minimum_extra_bytes"], 0)
+        needed = (self.roots["beta"] / BASE).stat().st_size
+        self.assertEqual(report["volumes"][1]["minimum_extra_bytes"], needed)
+        set_split(0)
+        self.assertEqual(self.forecast(1)["first_failing_wave"], 2)
+
+    def test_forecast_holds_until_offline_copies_form_a_forward_prefix(self):
+        self.create(profile="fifo")
+        saved = self.forecast()
+        f = self.roots["beta"] / RUN
+        original = f.read_bytes()
+        f.write_bytes(original + b"# drift")
+        hold = self.forecast(1)
+        self.assertEqual(hold["targets"][0]["label"], "beta")
+        self.assertNotIn("volumes", hold)
+        self.assertNotIn("waves", hold)
+        f.write_bytes(original)
+        self.assertEqual(self.forecast(), saved)
+        self.apply("beta", DEBOUNCE, BASE)
+        self.assertEqual(self.forecast(1)["reason"], "non-prefix-rollout")
+        self.create(pinned=True, expected=1)
+        self.assertEqual(self.forecast(1)["reason"], "blocked-rehearsal")
+
     def test_zero_slot_reserve_and_budget_validation(self):
         alpha = self.roots["alpha"] / BASE
         for i in range(1, 8):
