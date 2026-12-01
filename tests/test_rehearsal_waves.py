@@ -183,6 +183,78 @@ class WaveTests(unittest.TestCase):
         self.create(pinned=True, expected=1)
         self.assertEqual(self.forecast(1)["reason"], "blocked-rehearsal")
 
+    def retreat(self, wave, *flags, expected=0, bindings=None):
+        return decoded(call("rehearse-retreat", self.plan, "--keep-through", wave,
+                            *flags, *(self.bind if bindings is None else bindings)), expected)
+
+    def test_retreat_keeps_canary_and_matches_independently_restored_inventory(self):
+        self.create()
+        for site_label in self.roots:
+            self.apply(site_label, DEBOUNCE, BASE)
+            self.apply(site_label, ROUTER, RUN)
+        before = {label: inventory(root) for label, root in self.roots.items()}
+        keep = self.retreat(1)
+        self.assertEqual([(r["label"], r["patch"]) for r in keep["restores"]], [("beta", "router"), ("beta", "debounce")])
+        self.assertEqual(keep["state"], "rehearsed")
+        self.assertFalse(keep["strict_boundary_match"])
+        self.assertEqual({label: inventory(root) for label, root in self.roots.items()}, before)
+
+        separate = self.directory / "independent"
+        separate.mkdir()
+        for label, root in self.roots.items():
+            shutil.copytree(root, separate / label)
+        fresh = [label + "=" + str(separate / label) for label in self.roots]
+        roles = [("router", RUN, ".bak-pre-overflowrouter"), ("debounce", BASE, ".bak-pre-debouncefifo")]
+        for patch, rel, suffix in roles:
+            target = separate / "beta" / rel
+            backup = target.with_name(target.name + suffix)
+            row = next(r for r in keep["restores"] if r["patch"] == patch)
+            self.assertEqual((row["slot"], row["restored_sha256"], row["bytes"]),
+                             ("install1", hashlib.sha256(backup.read_bytes()).hexdigest(), backup.stat().st_size))
+            shutil.copyfile(backup, target)
+            if patch == "router":
+                ambiguous = self.retreat(1, expected=1, bindings=fresh)
+                self.assertEqual(ambiguous["reason"], "backup-written-or-target-restored")
+                partial = self.retreat(1, "--rollback-started", bindings=fresh)
+                self.assertEqual([r["patch"] for r in partial["restores"]], ["debounce"])
+                self.assertEqual(partial["projected_inventory_sha256"], keep["projected_inventory_sha256"])
+        actual = {}
+        for label in self.roots:
+            actual[label] = {}
+            for patch, rel, suffix in roles:
+                target = separate / label / rel
+                backup = target.with_name(target.name + suffix)
+                actual[label][patch] = {role: hashlib.sha256(path.read_bytes()).hexdigest()
+                                        for role, path in (("target", target), ("install1", backup))}
+        canonical = json.dumps(actual, sort_keys=True, separators=(",", ":")).encode("ascii")
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(), keep["projected_inventory_sha256"])
+        checked = decoded(call("attest", self.plan, "--through-wave", 1, *fresh), 1)
+        self.assertEqual(checked["differences"], keep["boundary_differences"])
+        again = self.retreat(1, bindings=fresh)
+        self.assertEqual((again["state"], again["restores"]), ("already-at-source-boundary", []))
+        self.assertEqual(again["projected_inventory_sha256"], keep["projected_inventory_sha256"])
+
+    def test_retreat_reused_slot_initial_boundary_and_unavailable_inputs(self):
+        target = self.roots["alpha"] / BASE
+        slot = target.with_name(target.name + ".bak-pre-debouncefifo")
+        shutil.copyfile(target, slot)
+        self.create(profile="fifo")
+        self.assertEqual(self.retreat(1, expected=1)["reason"], "boundary-ahead-of-applied-prefix")
+        self.apply("alpha", DEBOUNCE, BASE)
+        before = self.retreat(0)
+        self.assertTrue(before["strict_boundary_match"])
+        self.assertEqual(len(before["restores"]), 1)
+        self.assertEqual(self.retreat(1)["state"], "already-at-source-boundary")
+        old = slot.read_bytes()
+        slot.write_bytes(bytes([old[0] ^ 1]) + old[1:])
+        hold = self.retreat(0, expected=1)
+        self.assertEqual((hold["reason"], hold["restores"]), ("unknown-target-or-backup", []))
+        self.assertNotIn("projected_inventory_sha256", hold)
+        slot.write_bytes(old)
+        self.assertEqual(self.retreat(0), before)
+        for wave in (-1, 3):
+            self.assertEqual(call("rehearse-retreat", self.plan, "--keep-through", wave, *self.bind).returncode, 2)
+
     def backup_report(self, archives=(), expected=0):
         return decoded(call("rehearse-backups", self.plan, "--through-wave", 1, *archives, *self.bind), expected)
 

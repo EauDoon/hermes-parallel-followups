@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.7 tests selective rollback from fresh offline copies while keeping a chosen wave deployed. It verifies real recovery bytes on private copies and reports both the resulting inventory digest and any retained files that differ from the original wave boundary.
+
 - Rehearsal 2.6 verifies on private temporary copies whether independent offline archives can restore missing recovery files at a selected wave boundary. It reports the source of each verified byte match and withholds coverage on collateral drift or incomplete evidence.
 
 - Rehearsal 2.5 forecasts retained recovery capacity across the remaining waves from current offline copies and a per-volume budget. The report identifies the first failing wave, cumulative byte shortfalls, and slot reserve failures before the canary starts or after a verified partial rollout.
