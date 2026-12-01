@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.8 verifies a receiving fleet against a saved 2.7 or later retreat projection, including retained backups. It distinguishes exact completion, a matching intermediate restore, and unrelated drift, and can check an independently retained report ID.
+
 - Rehearsal 2.7 tests selective rollback from fresh offline copies while keeping a chosen wave deployed. It verifies real recovery bytes on private copies and reports both the resulting inventory digest and any retained files that differ from the original wave boundary.
 
 - Rehearsal 2.6 verifies on private temporary copies whether independent offline archives can restore missing recovery files at a selected wave boundary. It reports the source of each verified byte match and withholds coverage on collateral drift or incomplete evidence.

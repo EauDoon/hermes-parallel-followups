@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.7.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.8.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -379,6 +379,27 @@ For a fully applied two-wave parallel rollout, the report rehearses the worker r
 A recognized interruption rehearses only outstanding restores. A new backup beside an unchanged target can mean a pre-replacement stop or an operator restore. Supply `--rollback-started` only when the operator knows restoration began. An unreached source boundary, out-of-order change, damaged backup, or detected input refresh produces a hold and an empty restore list. The dry run covers named file contents on the supplied copies. Permissions, running gateway behavior, other files and changes after the sampled reads are outside its scope.
 
 Run `python3 tests/test_rehearsal_waves.py` to reproduce the two-wave retreat, manually restore a separate worker, and compare its full file digest and ordinary attestation differences with the rehearsal.
+
+### Verify the receiving copy against a saved retreat
+
+Save the successful JSON from `rehearse-retreat` before sending offline copies to a reviewer. `verify-retreat` accepts successful reports from 2.7 onward, including reports that needed zero restores. Give it the same trusted V2 plan, the saved report, and fresh copies of all sites on the receiving side.
+
+```bash
+python3 tools/rehearse.py verify-retreat first.json retreat.json canary=/received/a worker=/received/b
+```
+
+The reviewer reconstructs the projected inventory from the plan and the report's retained files, checks its digest, and validates the original prefix, ordered restore witnesses, and projected boundary. It reads each receiver source and named slot twice. When a recovery file matches a recorded hash, its actual length must also match the saved byte count.
+
+| State | What the receiver's named files show |
+|---|---|
+| `verified` | All source and recovery hashes match the saved projection. This is the only exit-0 result. |
+| `pending` or `partial` | The entire inventory matches the saved starting point or an intermediate restore in its original order. `matching_prefix` counts matching restores. |
+| `diverged` | The stable receiver differs from every admitted point. `differences_from_projection` names each mismatch against the final projection. |
+| `unavailable` | At least one named target could not be sampled reliably. A complete observed digest is unavailable. |
+
+For example, restoring a worker source and losing its newly retained backup can return the fleet to an earlier wave's exact inventory. Ordinary wave attestation then passes, but the receiving copy diverges from the saved retreat because its backup is missing. `python3 tests/test_rehearsal_waves.py` reproduces this case and verifies a separately restored receiver.
+
+To bind the handoff to a specific report, retain its `report_id` independently and pass it with `--expect-id`. The ID is SHA-256 over the parsed report serialized as compact, key-sorted ASCII JSON. A sender can obtain it by running the same check against its copy, including when the result is pending. This ID covers the report's boundary and rollback premise as well as the file projection. A mismatch returns a hold. Invalid reports exit 2. A verified result establishes sampled byte agreement with the supplied evidence. File history, authorship, metadata and subsequent writes remain outside that check.
 
 ### Hand wave evidence to another operator
 
