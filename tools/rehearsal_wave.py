@@ -122,3 +122,50 @@ def admission(record, observed, sizes, wave, volumes):
     if not report["reserve_met"]:
         return {**report, "reason": "insufficient-recovery-reserve", "withheld_transitions": len(remaining)}
     return {**report, "state": "admitted", "eligible": entries(record, remaining)}
+
+
+def forecast(record, observed, sizes, volumes):
+    """Carry retained recovery costs forward from a proven prefix, volume by volume."""
+    progress = recover(record, observed)
+    if progress["state"] not in ("initial", "partial", "complete"):
+        report = {"state": "hold", "reason": progress.get("reason", "rollback-observed"),
+                  "recovery_state": progress["state"]}
+        for field in ("label", "patch", "targets"):
+            if field in progress:
+                report[field] = progress[field]
+        return report
+
+    remaining = steps(record)[progress["completed"]:]
+    balances = {v["id"]: v["available_bytes"] for v in volumes}
+    shortfalls = dict.fromkeys(balances, 0)
+    waves = []
+    first_failure = None
+    for wave in summary(record)["waves"]:
+        number, members = wave["wave"], wave["sites"]
+        pending = [key for key in remaining if key[0] in members]
+        prior_failure = first_failure
+        reports = []
+        state = "no-pending-transitions"
+        if pending:
+            budgets = [dict(v, available_bytes=balances[v["id"]]) for v in volumes]
+            reports = capacity_report(record, members, pending, sizes, budgets)
+            state = "fits"
+            for volume in reports:
+                name = volume["volume"]
+                balances[name] = volume["available_after_bytes"]
+                shortfalls[name] = max(shortfalls[name], volume["reserve_bytes"] - balances[name])
+                if volume["failures"]:
+                    state = "shortfall"
+                    if first_failure is None:
+                        first_failure = number
+        waves.append({"wave": number, "pending_transitions": len(pending),
+                      "state": "conditional" if prior_failure is not None else state,
+                      "conditional_on_resolving_wave": prior_failure, "volumes": reports})
+
+    totals = [{"volume": v["id"], "available_bytes": v["available_bytes"],
+               "additional_backup_bytes": v["available_bytes"] - balances[v["id"]],
+               "projected_available_bytes": balances[v["id"]],
+               "minimum_extra_bytes": shortfalls[v["id"]]} for v in volumes]
+    return {"state": "insufficient" if first_failure is not None else "fits",
+            "completed_transitions": progress["completed"], "remaining_transitions": len(remaining),
+            "first_failing_wave": first_failure, "waves": waves, "volumes": totals}

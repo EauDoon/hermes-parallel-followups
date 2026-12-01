@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.5 forecasts retained recovery capacity across the remaining waves from current offline copies and a per-volume budget. The report identifies the first failing wave, cumulative byte shortfalls, and slot reserve failures before the canary starts or after a verified partial rollout.
+
 - Rehearsal 2.4 assesses the exact effect of a single saved recovery decision against fresh offline fleet copies, including the target, retained or created backup, and collateral file differences.
 
 - Rehearsal 2.3 prepares a single resume or rollback step and rechecks the full observed fleet inventory before returning that step. Subsequent valid progress and changes to target or recovery bytes produce a localized hold.

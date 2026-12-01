@@ -9,7 +9,7 @@ import rehearsal_decision
 import rehearsal_handoff
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
-from rehearsal_wave import admission, attest_wave, budget_for, wave_sites
+from rehearsal_wave import admission, attest_wave, budget_for, forecast, wave_sites
 from rehearsal_plan import installer_digests, load_plan, plan, steps, summary
 
 
@@ -40,7 +40,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.4.1")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.5.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -50,13 +50,15 @@ def main(argv=None):
                             ("drift", "compare sources and named recovery files to a checkpoint"),
                             ("recover", "reconstruct a resume or rollback plan from fresh observations"),
                             ("wave", "decide whether one wave may proceed against a recovery budget"),
+                            ("forecast", "project retained recovery capacity across the remaining rollout"),
                             ("attest", "verify a wave boundary or the final fleet image")):
         sub = commands.add_parser(name, help=help_text)
         sub.add_argument("plan", type=Path)
-        if name in {"drift", "recover", "attest", "wave"}:
+        if name in {"drift", "recover", "attest", "wave", "forecast"}:
             sub.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
         if name == "wave":
             sub.add_argument("--wave", type=int, required=True)
+        if name in {"wave", "forecast"}:
             sub.add_argument("--budget", type=Path, required=True)
         if name == "attest":
             sub.add_argument("--through-wave", type=int)
@@ -118,7 +120,7 @@ def main(argv=None):
                 code = int(not assessment["ready"])
             elif not assessment["ready"] and args.command != "drift":
                 result, code = {"state": "hold", "reason": "blocked-rehearsal", "waves": assessment["waves"]}, 1
-            elif args.command in {"recover", "drill", "wave", "prepare-recovery", "check-recovery", "assess-recovery"} and record["installers"] != installer_digests():
+            elif args.command in {"recover", "drill", "wave", "forecast", "prepare-recovery", "check-recovery", "assess-recovery"} and record["installers"] != installer_digests():
                 result, code = {"state": "hold", "reason": "installer-set-changed"}, 1
             elif args.command == "assess-recovery":
                 result = rehearsal_decision.assess(record, args.saved, args.checkouts, args.expect_id)
@@ -146,11 +148,15 @@ def main(argv=None):
                 sites = record["manifest"]["sites"]
                 if args.command == "wave":
                     wave_sites(record, args.wave)
+                if args.command in {"wave", "forecast"}:
                     budget = budget_for(read_json(args.budget), sites)
                 observed, sizes = observations(record, bindings(args.checkouts, sites))
                 if args.command == "recover":
                     result = recover(record, observed, args.rollback_started)
                     code = int(result["state"] == "hold")
+                elif args.command == "forecast":
+                    result = forecast(record, observed, sizes, budget)
+                    code = int(result["state"] != "fits")
                 elif args.command == "wave":
                     result = admission(record, observed, sizes, args.wave, budget)
                     code = int(result["state"] == "hold")

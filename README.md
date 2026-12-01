@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.4.1. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.5.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -330,6 +330,20 @@ An admitted result lists only unfinished changes in the selected wave. A complet
 `attest --through-wave N` returns a portable receipt only when all targets and named recovery slots through N match their final images and every later site still matches its initial image. Its ID binds the plan, wave, and observed inventory hashes. Keep the receipt with the operator record. The next wave checks fresh snapshots again, even when the previous receipt passed.
 
 After an interrupted installer, a new backup beside an unchanged source can mean that the installer stopped just before its atomic replacement. An operator who already restored that target produces identical bytes. For this image, `recover` holds with `backup-written-or-target-restored`. If the operator knows rollback started, `recover first.json --rollback-started LABEL=PATH ...` checks the complete inventory and lists only outstanding restores. Unknown source or recovery hashes still hold. A blocked plan in `compare` reports its rehearsed transition count as withheld and returns an empty `rollout_order`.
+
+### Forecast capacity for the remaining rollout
+
+Before starting the canary, or after an interruption, an operator can check whether the current recovery budget covers every remaining wave. Run the forecast with the saved V2 plan, current per-volume budget and fresh offline copies of all sites.
+
+```bash
+python3 tools/rehearse.py forecast first.json --budget budget.json canary=/fresh/a worker=/fresh/b
+```
+
+The command first verifies that the fleet matches a forward rollout prefix. For each unfinished wave it projects the same retained backup and slot requirements as `wave`, then carries each volume's closing byte balance into its next wave. Already created backups and planned reuse cost zero additional bytes. Refresh the budget at a restart so its starting balances already account for completed writes. A wave with pending work checks every volume participating in that wave. Waves with no pending transitions skip prospective budget checks.
+
+If a canary and worker will retain 817 and 816 bytes respectively on a shared volume, 1,632 available bytes and a zero reserve give `state: insufficient`, `first_failing_wave: 2`, and `minimum_extra_bytes: 1` for that volume. With 1,633 bytes the forecast fits. Separate volumes keep separate balances. For each affected target, the wave report gives the forecast free slot count and any slot reserve failure. Adding bytes alone cannot create a free slot. All later wave rows are marked `conditional` after the first failure. Their figures assume every preceding wave eventually proceeds with the same plan and costs.
+
+A fit exits 0. A shortfall or an unrecognized fleet image exits 1. Unknown, unstable, or out-of-order observations withhold the projection. Recheck actual available bytes and use `wave` to admit each wave. The forecast relies on the supplied volume mapping and budget. Temporary files, other writers, drive allocation overhead, and changes after the observation are outside the estimate. Run `python3 tests/test_rehearsal_waves.py` to reproduce the one-byte boundary, reforecast after a real fixture install, and compare the result with the next wave's admission.
 
 ### Hand wave evidence to another operator
 
