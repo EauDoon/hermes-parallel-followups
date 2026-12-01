@@ -40,7 +40,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.4.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.4.1")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)

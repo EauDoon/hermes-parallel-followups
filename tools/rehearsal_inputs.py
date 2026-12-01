@@ -160,6 +160,23 @@ def image(data):
     return {key: digest(value) for key, value in data.items()}
 
 
+def changed_targets(roots, captured):
+    """Re-read the whole set after the first sweep, retaining at most one target's bytes.
+
+    Existing snapshots check for changes within a single read. A second sweep
+    checks for later changes to targets read early in the fleet. Equal sampled
+    content does not establish that the publisher was inactive between reads.
+    """
+    for (label, name), expected in captured.items():
+        try:
+            if image(snapshot(roots[label], name)) == expected:
+                continue
+        except Invalid:
+            # The target was readable in the first sweep only.
+            pass
+        yield label, name
+
+
 def valid_image(value):
     require(isinstance(value, dict) and "target" in value and set(value) <= {"target", *SLOTS}, "invalid-image")
     require(all(isinstance(v, str) and HEX.fullmatch(v) for v in value.values()), "invalid-digest")
