@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from rehearsal_inputs import Invalid, TARGET, changed_targets, changes, image, paths, snapshot
-from rehearsal_plan import steps
+from rehearsal_plan import checksum, steps
 
 
 def entries(record, sequence, rollback=False):
@@ -19,21 +19,33 @@ def entries(record, sequence, rollback=False):
     return rows
 
 
-def observations(record, roots):
-    observed, source_bytes = {}, {}
+def fleet_hash(record, images):
+    inventory = {label: {name: images[label, name] for name in rows}
+                 for label, rows in record["targets"].items()}
+    return checksum(inventory)
+
+
+def inventory_observations(record, roots):
+    observed, sizes = {}, {}
     for label, rows in record["targets"].items():
         for name in rows:
             try:
                 data = snapshot(roots[label], name)
                 observed[label, name] = image(data)
-                source_bytes[label, name] = len(data["target"])
+                sizes[label, name] = {role: len(contents) for role, contents in data.items()}
             except Invalid as err:
                 observed[label, name] = str(err)
-    captured = {key: observed[key] for key in source_bytes}
+    captured = {key: observed[key] for key in sizes}
     for key in changed_targets(roots, captured):
         observed[key] = "input-changed"
-        del source_bytes[key]
-    return observed, source_bytes
+        del sizes[key]
+    return observed, sizes
+
+
+
+def observations(record, roots):
+    observed, sizes = inventory_observations(record, roots)
+    return observed, {key: lengths["target"] for key, lengths in sizes.items()}
 
 
 def compare_images(record, observed, phases):
