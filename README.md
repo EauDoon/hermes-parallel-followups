@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.6.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.7.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -363,6 +363,22 @@ The command checks all earlier and selected wave sites against their final image
 | `hold` (exit 1) | At least one site failed verification. Inspect `issues` for the affected site and patch. A changed source, unexpected or altered occupied slot, missing donor bytes, or a detected refresh withholds the entire coverage list. |
 
 Use regular offline checkouts. Each archive binding must be distinct from the current checkouts. The two reads have the same sampling and size limits as other fresh observations. This rehearsal verifies named file bytes against the supplied plan. It establishes neither archive provenance nor filesystem metadata, and it issues no wave receipt. To verify a separately reconstructed copy, point the existing `attest --through-wave` command at that copy. Run `python3 tests/test_rehearsal_waves.py` to reproduce a two-backup loss, rebuild on a third copy, and compare its receipt with the receipt captured before the loss.
+
+### Rehearse rollback while keeping the canary
+
+When the canary should stay deployed, use a saved V2 plan and fresh offline copies to test the rollback of later waves. Set `--keep-through N` to keep the sources deployed through wave N. Set it to 0 for the original source versions. The command checks that the requested source boundary is reachable by reversing the currently applied prefix.
+
+```bash
+python3 tools/rehearse.py rehearse-retreat first.json --keep-through 1 canary=/incident/canary worker=/incident/worker
+```
+
+For a fully applied two-wave parallel rollout, the report rehearses the worker router restore followed by the worker FIFO restore. It keeps the canary as observed. For each restore it reads the entire named patch inventory, copies it to a private directory, restores the source from the actual staged recovery file, and rereads the source and every recovery slot. Each `restores` entry records the site, patch, slot, byte count, and source hashes before and after restoration. A final sweep checks the input images again after scratch work.
+
+`rehearsed` means all selected reversals succeeded in scratch. `already-at-source-boundary` means no source restore was needed. The `projected_inventory_sha256` covers every site's named patch sources and recovery slots. Restoring the worker can leave two recovery files that were absent at the original wave-1 boundary. In that case `strict_boundary_match` is false and `boundary_differences` lists those retained files. Reuse of preexisting backups can yield an exact match. Run `attest --through-wave N` on separate copies to check their actual wave boundary, or `drift --against before` for wave 0. A projected hash alone cannot attest the current fleet.
+
+A recognized interruption rehearses only outstanding restores. A new backup beside an unchanged target can mean a pre-replacement stop or an operator restore. Supply `--rollback-started` only when the operator knows restoration began. An unreached source boundary, out-of-order change, damaged backup, or detected input refresh produces a hold and an empty restore list. The dry run covers named file contents on the supplied copies. Permissions, running gateway behavior, other files and changes after the sampled reads are outside its scope.
+
+Run `python3 tests/test_rehearsal_waves.py` to reproduce the two-wave retreat, manually restore a separate worker, and compare its full file digest and ordinary attestation differences with the rehearsal.
 
 ### Hand wave evidence to another operator
 
