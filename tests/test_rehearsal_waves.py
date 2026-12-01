@@ -255,6 +255,77 @@ class WaveTests(unittest.TestCase):
         for wave in (-1, 3):
             self.assertEqual(call("rehearse-retreat", self.plan, "--keep-through", wave, *self.bind).returncode, 2)
 
+    def test_verify_saved_retreat_on_a_separately_restored_receiver(self):
+        self.create()
+        for label in self.roots:
+            self.apply(label, DEBOUNCE, BASE)
+            self.apply(label, ROUTER, RUN)
+        saved = self.retreat(1)
+        path = self.directory / "retreat.json"
+        path.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        report_id = hashlib.sha256(json.dumps(saved, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        receiver = self.directory / "receiver"
+        shutil.copytree(self.roots["beta"], receiver)
+        args = ["verify-retreat", self.plan, path, "--expect-id", report_id, self.bind[0], "beta=" + str(receiver)]
+        untouched = inventory(self.roots["beta"])
+        checks = []
+        for file, suffix in ((RUN, ".bak-pre-overflowrouter"), (BASE, ".bak-pre-debouncefifo")):
+            report = decoded(call(*args), 1)
+            checks.append((report["state"], report["matching_prefix"]))
+            target = receiver / file
+            shutil.copyfile(target.with_name(target.name + suffix), target)
+        self.assertEqual(checks, [("pending", 0), ("partial", 1)])
+        good = decoded(call(*args))
+        self.assertEqual((good["state"], good["report_id"], good["matching_prefix"]), ("verified", report_id, 2))
+        self.assertEqual(good["observed_inventory_sha256"], saved["projected_inventory_sha256"])
+        self.assertEqual(good["differences_from_projection"], [])
+        backups = [(receiver / file).with_name(file.name + suffix) for file, suffix in
+                   ((RUN, ".bak-pre-overflowrouter"), (BASE, ".bak-pre-debouncefifo"))]
+        contents = [slot.read_bytes() for slot in backups]
+        for slot in backups:
+            slot.unlink()
+        # Ordinary wave attestation passes precisely because the retained files disappeared.
+        self.assertEqual(decoded(call("attest", self.plan, "--through-wave", 1, *args[-2:]))["attestation"], "passed")
+        lost = decoded(call(*args), 1)
+        self.assertEqual(lost["state"], "diverged")
+        self.assertEqual([(d["patch"], d["file"], d["observed"]) for d in lost["differences_from_projection"]],
+                         [("debounce", "install1", None), ("router", "install1", None)])
+        for slot, original in zip(backups, contents):
+            slot.write_bytes(original)
+        self.assertEqual(decoded(call(*args)), good)
+        self.assertEqual(inventory(self.roots["beta"]), untouched)
+        (receiver / RUN).unlink()
+        unavailable = decoded(call(*args), 1)
+        self.assertEqual(unavailable["state"], "unavailable")
+        self.assertNotIn("observed_inventory_sha256", unavailable)
+
+    def test_verify_retreat_validates_history_and_accepts_zero_steps(self):
+        self.create(profile="fifo")
+        path = self.directory / "saved.json"
+        args = ["verify-retreat", self.plan, path]
+        path.write_text(json.dumps(self.retreat(0)), encoding="utf-8")
+        self.assertEqual(decoded(call(*args, *self.bind))["matching_prefix"], 0)
+        self.apply("alpha", DEBOUNCE, BASE)
+        saved = self.retreat(0)
+        path.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual(decoded(call(*args, "--expect-id", "0" * 64, *self.bind), 1)["state"], "hold")
+        for field, bad in (("slot", "reverse1"), ("bytes", saved["restores"][0]["bytes"] + 1),
+                           ("from_sha256", "0" * 64)):
+            altered = dict(saved, restores=[dict(saved["restores"][0], **{field: bad})])
+            path.write_text(json.dumps(altered), encoding="utf-8")
+            self.assertEqual(call(*args, *self.bind).returncode, 2)
+        # An unrelated unavailable target cannot hide a disproved byte count.
+        (self.roots["beta"] / RUN).unlink()
+        wrong_size = dict(saved["restores"][0], bytes=saved["restores"][0]["bytes"] + 1)
+        path.write_text(json.dumps(dict(saved, restores=[wrong_size])), encoding="utf-8")
+        rejected = call(*args, *self.bind)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("retreat-byte-count-mismatch", rejected.stderr)
+        for field, bad in (("applied_transitions", True), ("plan_id", "f" * 64),
+                           ("projected_inventory_sha256", "0" * 64), ("boundary_differences", [])):
+            path.write_text(json.dumps(dict(saved, **{field: bad})), encoding="utf-8")
+            self.assertEqual(call(*args, *self.bind).returncode, 2)
+
     def backup_report(self, archives=(), expected=0):
         return decoded(call("rehearse-backups", self.plan, "--through-wave", 1, *archives, *self.bind), expected)
 
