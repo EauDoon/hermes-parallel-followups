@@ -3,8 +3,8 @@ from pathlib import Path
 import shutil
 
 from rehearsal_inputs import Invalid, changed_targets, image, paths, require, scratch_directory, snapshot
-from rehearsal_observe import compare_images, observations, recover
-from rehearsal_plan import checksum, steps
+from rehearsal_observe import compare_images, fleet_hash, observations, recover
+from rehearsal_plan import steps
 
 
 def restored_image(data, name, slot, expected, roots):
@@ -63,7 +63,6 @@ def rehearse(record, keep, roots, rollback_started):
     # A changed source or any other mismatch would invalidate the rehearsal.
     require(all(d.get("file") != "target" and d["expected"] is None and d["observed"] is not None
                 for d in differences), "scratch-retreat-boundary-mismatch")
-    inventory = {label: {name: projected[label, name] for name in record["targets"][label]} for label in phases}
     return {**base, "state": "rehearsed" if restores else "already-at-source-boundary",
-            "restores": restores, "projected_inventory_sha256": checksum(inventory),
+            "restores": restores, "projected_inventory_sha256": fleet_hash(record, projected),
             "strict_boundary_match": not differences, "boundary_differences": differences}

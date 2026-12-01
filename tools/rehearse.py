@@ -9,6 +9,7 @@ import rehearsal_backups
 import rehearsal_decision
 import rehearsal_handoff
 import rehearsal_retreat
+import rehearsal_verify_retreat
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
 from rehearsal_wave import admission, attest_wave, budget_for, forecast, wave_sites
@@ -42,7 +43,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.7.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.8.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -91,6 +92,11 @@ def main(argv=None):
     retreat.add_argument("--keep-through", type=int, required=True, metavar="WAVE")
     retreat.add_argument("--rollback-started", action="store_true", help="operator confirms rollback began")
     retreat.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    verify_retreat = commands.add_parser("verify-retreat", help="check a receiver against a saved rollback rehearsal")
+    verify_retreat.add_argument("plan", type=Path)
+    verify_retreat.add_argument("saved", type=Path, metavar="REPORT")
+    verify_retreat.add_argument("--expect-id", help="independently retained canonical report SHA-256")
+    verify_retreat.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     backups = commands.add_parser("rehearse-backups", help="test missing backup coverage from offline archives")
     backups.add_argument("plan", type=Path)
     backups.add_argument("--through-wave", required=True, type=int)
@@ -141,6 +147,9 @@ def main(argv=None):
                 result = rehearsal_decision.evaluate(record, args.checkouts, args.direction, args.rollback_started,
                                                      getattr(args, "saved", None), getattr(args, "expect_id", None))
                 code = int(result.get("decision") == "hold")
+            elif args.command == "verify-retreat":
+                result = rehearsal_verify_retreat.verify(record, args.saved, args.checkouts, args.expect_id)
+                code = int(result["state"] != "verified")
             elif args.command == "rehearse-retreat":
                 roots = bindings(args.checkouts, record["manifest"]["sites"])
                 result = rehearsal_retreat.rehearse(record, args.keep_through, roots, args.rollback_started)
