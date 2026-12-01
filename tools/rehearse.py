@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+import rehearsal_backups
 import rehearsal_decision
 import rehearsal_handoff
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
@@ -40,7 +41,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.5.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.6.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -84,6 +85,11 @@ def main(argv=None):
     assess.add_argument("saved", type=Path, metavar="DECISION")
     assess.add_argument("--expect-id", help="trusted recovery decision ID obtained separately")
     assess.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    backups = commands.add_parser("rehearse-backups", help="test missing backup coverage from offline archives")
+    backups.add_argument("plan", type=Path)
+    backups.add_argument("--through-wave", required=True, type=int)
+    backups.add_argument("--archive", action="append", default=[], metavar="LABEL=PATH")
+    backups.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     pack = commands.add_parser("handoff", help="package consecutive wave receipts for an offline reviewer")
     pack.add_argument("plan", type=Path)
     pack.add_argument("receipts", type=Path, nargs="+", metavar="RECEIPT")
@@ -129,6 +135,10 @@ def main(argv=None):
                 result = rehearsal_decision.evaluate(record, args.checkouts, args.direction, args.rollback_started,
                                                      getattr(args, "saved", None), getattr(args, "expect_id", None))
                 code = int(result.get("decision") == "hold")
+            elif args.command == "rehearse-backups":
+                roots = bindings(args.checkouts, record["manifest"]["sites"])
+                result = rehearsal_backups.rehearse(record, args.through_wave, roots, args.archive)
+                code = int(result["state"] == "hold")
             elif args.command == "handoff":
                 result = rehearsal_handoff.bundle(record, args.receipts)
             elif args.command == "compare-handoffs":
