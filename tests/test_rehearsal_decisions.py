@@ -1,5 +1,7 @@
 """Recheck one reviewable recovery step against independent offline byte images."""
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -7,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from test_installer_status import DEBOUNCE, ROUTER, unpatched
+from test_installer_status import DEBOUNCE, ROOT, ROUTER, unpatched
 from test_rehearsal import BASE, RUN, call, decoded, inventory, site
 from test_rehearsal_handoff import rehash, save
 
@@ -241,6 +244,108 @@ class RecoveryDecisionTests(unittest.TestCase):
         malformed = call("assess-recovery", self.plan, self.decision, *self.bind(self.root))
         self.assertEqual(malformed.returncode, 2)
         self.assertIn("decision-inconsistent-with-plan", malformed.stderr)
+
+    def run_during_refresh(self, argv, publish):
+        """Run the actual CLI parser and readers; only schedule the synthetic publisher."""
+        with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]):
+            import rehearse
+            import rehearsal_inputs
+        original_read = rehearsal_inputs.read_regular
+        published = []
+        trigger = self.root / "group" / BASE
+
+        def read_while_worker_is_next(path, limit):
+            if path == trigger and not published:
+                published.append(True)
+                publish()
+            return original_read(path, limit)
+
+        output = io.StringIO()
+        with patch.object(rehearsal_inputs, "read_regular", read_while_worker_is_next), redirect_stdout(output):
+            code = rehearse.main(list(map(str, argv)))
+        self.assertEqual(published, [True])
+        return code, json.loads(output.getvalue())
+
+    def test_spanning_refresh_blocks_a_fleet_image_that_never_existed(self):
+        packet = self.prepare("resume")
+        self.install(self.root, ROUTER, RUN)
+        self.assertEqual(self.assess()["outcome"], "matched-effect")
+        canary = self.root / "canary" / RUN
+        worker = self.root / "group" / RUN
+        correct_canary, correct_worker = canary.read_bytes(), worker.read_bytes()
+        worker.write_bytes(correct_worker + b"\n# previous copy")
+        pairs = []
+
+        def witness():
+            pairs.append((canary.read_bytes() == correct_canary, worker.read_bytes() == correct_worker))
+
+        def publish():
+            witness()
+            canary.write_bytes(correct_canary + b"\n# next copy")
+            witness()
+            worker.write_bytes(correct_worker)
+            witness()
+
+        args = ["assess-recovery", self.plan, self.decision, "--expect-id", packet["id"], *self.bind(self.root)]
+        code, report = self.run_during_refresh(args, publish)
+        self.assertEqual(pairs, [(True, False), (False, False), (False, True)])
+        self.assertEqual((code, report["outcome"], report["targets_read"]), (1, "unavailable", 3))
+        self.assertEqual(report["selected_differences"], [{"label": "canary", "patch": "router", "reason": "input-changed"}])
+        self.assertEqual(self.assess(expected=1)["outcome"], "diverged")
+        canary.write_bytes(correct_canary)
+        self.assertEqual(self.assess()["outcome"], "matched-effect")
+
+    def test_named_recovery_files_checked_across_the_sweeps(self):
+        self.prepare("resume")
+        self.install(self.root, ROUTER, RUN)
+        copy = (self.root / "canary" / RUN).with_name("run.py.bak-pre-overflowrouter")
+        contents = copy.read_bytes()
+        extra = copy.with_name(copy.name + ".2")
+        args = ["assess-recovery", self.plan, self.decision, *self.bind(self.root)]
+
+        def replace_bytes():
+            copy.write_bytes(bytes([contents[0] ^ 1]) + contents[1:])
+
+        for change in (replace_bytes, copy.unlink, lambda: extra.write_bytes(b"added")):
+            with self.subTest(change=change):
+                code, report = self.run_during_refresh(args, change)
+                self.assertEqual((code, report["outcome"]), (1, "unavailable"))
+                self.assertEqual(report["selected_differences"][0]["reason"], "input-changed")
+                self.assertEqual(self.assess(expected=1)["outcome"], "diverged")
+                copy.write_bytes(contents)
+                extra.unlink(missing_ok=True)
+        code, report = self.run_during_refresh(args, lambda: (self.root / "canary" / RUN).unlink())
+        self.assertEqual((code, report["selected_differences"][0]["reason"]), (1, "input-changed"))
+        self.assertEqual(self.assess(expected=1)["selected_differences"][0]["reason"], "missing-target")
+
+    def test_equal_sampled_bytes_and_untracked_notes_do_not_imply_a_writer_was_inactive(self):
+        self.prepare("resume")
+        self.install(self.root, ROUTER, RUN)
+        canary = self.root / "canary" / RUN
+        original = canary.read_bytes()
+
+        def publish_and_restore():
+            canary.write_bytes(original + b"\n# temporary copy")
+            (self.root / "group" / "operator-note.txt").write_bytes(b"refreshed")
+            canary.write_bytes(original)
+
+        args = ["assess-recovery", self.plan, self.decision, *self.bind(self.root)]
+        code, report = self.run_during_refresh(args, publish_and_restore)
+        self.assertEqual((code, report["outcome"]), (0, "matched-effect"))
+
+    def test_stale_plan_cannot_export_reusable_target_hashes(self):
+        canary = self.root / "canary" / RUN
+        old = canary.read_bytes()
+        args = ["plan", "--manifest", self.directory / "manifest.json", *self.bind(self.root)]
+        code, plan = self.run_during_refresh(args, lambda: canary.write_bytes(old + b"\n# republished\n"))
+        row = plan["targets"]["canary"]["router"]
+        self.assertEqual((code, row["error"], row["before"], row["after"], row["rollback_slot"]),
+                         (1, "input-changed", None, None, None))
+        blocked = save(self.directory_copy / "blocked.json", plan)
+        self.assertFalse(decoded(call("show", blocked), 1)["ready"])
+        new = decoded(call(*args))
+        self.assertEqual(new["targets"]["canary"]["router"]["before"]["target"],
+                         hashlib.sha256(canary.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":
