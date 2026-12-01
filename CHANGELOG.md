@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.6 verifies on private temporary copies whether independent offline archives can restore missing recovery files at a selected wave boundary. It reports the source of each verified byte match and withholds coverage on collateral drift or incomplete evidence.
+
 - Rehearsal 2.5 forecasts retained recovery capacity across the remaining waves from current offline copies and a per-volume budget. The report identifies the first failing wave, cumulative byte shortfalls, and slot reserve failures before the canary starts or after a verified partial rollout.
 
 - Rehearsal 2.4 assesses the exact effect of a single saved recovery decision against fresh offline fleet copies, including the target, retained or created backup, and collateral file differences.
