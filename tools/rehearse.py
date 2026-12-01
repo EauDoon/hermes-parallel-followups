@@ -8,6 +8,7 @@ import sys
 import rehearsal_backups
 import rehearsal_decision
 import rehearsal_handoff
+import rehearsal_retreat
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
 from rehearsal_wave import admission, attest_wave, budget_for, forecast, wave_sites
@@ -41,7 +42,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.6.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.7.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -85,6 +86,11 @@ def main(argv=None):
     assess.add_argument("saved", type=Path, metavar="DECISION")
     assess.add_argument("--expect-id", help="trusted recovery decision ID obtained separately")
     assess.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    retreat = commands.add_parser("rehearse-retreat", help="test restoring only the applied steps beyond a wave")
+    retreat.add_argument("plan", type=Path)
+    retreat.add_argument("--keep-through", type=int, required=True, metavar="WAVE")
+    retreat.add_argument("--rollback-started", action="store_true", help="operator confirms rollback began")
+    retreat.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     backups = commands.add_parser("rehearse-backups", help="test missing backup coverage from offline archives")
     backups.add_argument("plan", type=Path)
     backups.add_argument("--through-wave", required=True, type=int)
@@ -126,7 +132,7 @@ def main(argv=None):
                 code = int(not assessment["ready"])
             elif not assessment["ready"] and args.command != "drift":
                 result, code = {"state": "hold", "reason": "blocked-rehearsal", "waves": assessment["waves"]}, 1
-            elif args.command in {"recover", "drill", "wave", "forecast", "prepare-recovery", "check-recovery", "assess-recovery"} and record["installers"] != installer_digests():
+            elif args.command in {"recover", "drill", "wave", "forecast", "rehearse-retreat", "prepare-recovery", "check-recovery", "assess-recovery"} and record["installers"] != installer_digests():
                 result, code = {"state": "hold", "reason": "installer-set-changed"}, 1
             elif args.command == "assess-recovery":
                 result = rehearsal_decision.assess(record, args.saved, args.checkouts, args.expect_id)
@@ -135,6 +141,10 @@ def main(argv=None):
                 result = rehearsal_decision.evaluate(record, args.checkouts, args.direction, args.rollback_started,
                                                      getattr(args, "saved", None), getattr(args, "expect_id", None))
                 code = int(result.get("decision") == "hold")
+            elif args.command == "rehearse-retreat":
+                roots = bindings(args.checkouts, record["manifest"]["sites"])
+                result = rehearsal_retreat.rehearse(record, args.keep_through, roots, args.rollback_started)
+                code = int(result["state"] == "hold")
             elif args.command == "rehearse-backups":
                 roots = bindings(args.checkouts, record["manifest"]["sites"])
                 result = rehearsal_backups.rehearse(record, args.through_wave, roots, args.archive)
@@ -181,6 +191,9 @@ def main(argv=None):
                     if args.command == "attest":
                         result["attestation"] = "passed" if not differences else "failed"
                     code = int(bool(differences))
+            if args.command == "rehearse-retreat":
+                result.setdefault("keep_through", args.keep_through)
+                result.setdefault("restores", [])
             if args.command == "assess-recovery" and result.get("state") == "hold":
                 result["outcome"] = "hold"
             if args.command in {"prepare-recovery", "check-recovery"} and result.get("state") == "hold":
