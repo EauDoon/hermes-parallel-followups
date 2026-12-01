@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 
 from fleet_preflight import PROFILES
 from inspect_gateway import TARGETS
@@ -108,6 +109,16 @@ def bindings(specs, sites):
         result[label] = root
     require(set(result) == {s["label"] for s in sites}, "checkout-labels-must-match-manifest")
     return result
+
+
+def scratch_directory(roots):
+    # gettempdir probes candidates by creating a file. Choose the directory
+    # explicitly so even that probe cannot write into an operator input.
+    configured = next((os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k)), None)
+    default = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Temp" if os.name == "nt" else Path("/tmp")
+    temp = Path(configured or default).resolve()
+    require(all(not temp.is_relative_to(root.resolve()) for root in roots), "temp-directory-inside-input")
+    return tempfile.TemporaryDirectory(prefix="hermes-rehearsal-", dir=temp)
 
 
 def paths(root, name):

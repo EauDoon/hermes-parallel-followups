@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.5.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.6.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -344,6 +344,25 @@ The command first verifies that the fleet matches a forward rollout prefix. For 
 If a canary and worker will retain 817 and 816 bytes respectively on a shared volume, 1,632 available bytes and a zero reserve give `state: insufficient`, `first_failing_wave: 2`, and `minimum_extra_bytes: 1` for that volume. With 1,633 bytes the forecast fits. Separate volumes keep separate balances. For each affected target, the wave report gives the forecast free slot count and any slot reserve failure. Adding bytes alone cannot create a free slot. All later wave rows are marked `conditional` after the first failure. Their figures assume every preceding wave eventually proceeds with the same plan and costs.
 
 A fit exits 0. A shortfall or an unrecognized fleet image exits 1. Unknown, unstable, or out-of-order observations withhold the projection. Recheck actual available bytes and use `wave` to admit each wave. The forecast relies on the supplied volume mapping and budget. Temporary files, other writers, drive allocation overhead, and changes after the observation are outside the estimate. Run `python3 tests/test_rehearsal_waves.py` to reproduce the one-byte boundary, reforecast after a real fixture install, and compare the result with the next wave's admission.
+
+### Rehearse a missing backup from an offline archive
+
+If `attest --through-wave` identifies a missing recovery slot, an operator can check whether an older archive still contains the bytes needed for that boundary. Use the saved V2 plan and current offline copies of **every** site. Supply an independent archived checkout for each site with missing slots. An archive may predate the install.
+
+```bash
+python3 tools/rehearse.py rehearse-backups first.json --through-wave 1 \
+  --archive canary=/archives/earlier/canary canary=/incident/canary worker=/incident/worker
+```
+
+The command checks all earlier and selected wave sites against their final images, and later sites against their initial images. For each absent named recovery file it looks for the exact planned SHA-256 in that site's archived copy of the same patch. The archived target itself can be the donor, for example the original FIFO source before installation. The matching named slot takes priority when several archive files have identical bytes. The tool copies each affected patch's entire named inventory to a private temporary directory, fills the missing files, and reopens and hashes the result. It discards that directory and checks current and used archive images a second time.
+
+| Result | Operator interpretation |
+|---|---|
+| `intact` (exit 0) | The supplied current copies already match the requested boundary. |
+| `covered` (exit 0) | The scratch reconstruction matched. Each row in `files` identifies the site, patch, missing role, archive role, byte count, and SHA-256. The original slot remains missing. |
+| `hold` (exit 1) | At least one site failed verification. Inspect `issues` for the affected site and patch. A changed source, unexpected or altered occupied slot, missing donor bytes, or a detected refresh withholds the entire coverage list. |
+
+Use regular offline checkouts. Each archive binding must be distinct from the current checkouts. The two reads have the same sampling and size limits as other fresh observations. This rehearsal verifies named file bytes against the supplied plan. It establishes neither archive provenance nor filesystem metadata, and it issues no wave receipt. To verify a separately reconstructed copy, point the existing `attest --through-wave` command at that copy. Run `python3 tests/test_rehearsal_waves.py` to reproduce a two-backup loss, rebuild on a third copy, and compare its receipt with the receipt captured before the loss.
 
 ### Hand wave evidence to another operator
 

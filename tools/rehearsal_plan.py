@@ -1,15 +1,13 @@
 """Rehearse the two first-party installers only inside a fresh private directory."""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 from fleet_preflight import PROFILES
 from inspect_gateway import PATCHES
 from rehearsal_inputs import (HEX, SLOTS, TARGET, Invalid, changed_targets, digest, image, keys, paths,
-                              read_json, require, rollout, snapshot, valid_image)
+                              read_json, require, rollout, scratch_directory, snapshot, valid_image)
 
 FORMAT = "hermes.rehearsal/v2"
 KNOWN = ("UNPATCHED", "CURRENT", "PREVIOUS")
@@ -110,14 +108,8 @@ def installer_digests():
 
 
 def plan(sites, roots):
-    # gettempdir probes candidates by creating a file. Choose the directory
-    # explicitly so even that probe cannot write into an operator input.
-    configured = next((os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.environ.get(k)), None)
-    default = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Temp" if os.name == "nt" else Path("/tmp")
-    temp = Path(configured or default).resolve()
-    require(all(not temp.is_relative_to(root.resolve()) for root in roots.values()), "temp-directory-inside-input")
     targets = {}
-    with tempfile.TemporaryDirectory(prefix="hermes-rehearsal-", dir=temp) as directory:
+    with scratch_directory(roots.values()) as directory:
         for index, site in enumerate(sites):
             stage = Path(directory) / str(index)
             targets[site["label"]] = {name: target_plan(roots[site["label"]], stage, name, site) for name in TARGET}

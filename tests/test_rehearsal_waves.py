@@ -1,4 +1,5 @@
 """Operator-level wave admission, attestation and uncertain recovery boundaries."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -181,6 +182,80 @@ class WaveTests(unittest.TestCase):
         self.assertEqual(self.forecast(1)["reason"], "non-prefix-rollout")
         self.create(pinned=True, expected=1)
         self.assertEqual(self.forecast(1)["reason"], "blocked-rehearsal")
+
+    def backup_report(self, archives=(), expected=0):
+        return decoded(call("rehearse-backups", self.plan, "--through-wave", 1, *archives, *self.bind), expected)
+
+    def test_rebuild_missing_backup_from_old_source_then_independently_attest(self):
+        self.create()
+        current = self.roots["alpha"]
+        archive = self.directory / "old-alpha"
+        shutil.copytree(current, archive)
+        copies = []
+        for script, file, suffix in ((DEBOUNCE, BASE, ".bak-pre-debouncefifo"),
+                                     (ROUTER, RUN, ".bak-pre-overflowrouter")):
+            self.apply("alpha", script, file)
+            copies.append(current / file.with_name(file.name + suffix))
+        receipt = self.attest(1)["receipt"]
+        self.assertEqual(self.backup_report()["state"], "intact")
+        for slot in copies:
+            slot.unlink()
+        self.assertEqual(len(self.attest(1, 1)["differences"]), 2)
+        baseline = inventory(current), inventory(archive)
+        report = self.backup_report(["--archive", "alpha=" + str(archive)])
+        self.assertEqual((report["state"], report["targets_read"]), ("covered", 4))
+        self.assertEqual([(r["patch"], r["file"], r["archive_file"]) for r in report["files"]],
+                         [("debounce", "install1", "target"), ("router", "install1", "target")])
+        self.assertEqual((inventory(current), inventory(archive)), baseline)
+        self.assertNotIn("receipt", report)
+        # Independently fill the slots on a third checkout and use the existing boundary verifier.
+        rebuilt = self.directory / "rebuilt"
+        shutil.copytree(current, rebuilt)
+        for role, slot, row in zip((BASE, RUN), copies, report["files"]):
+            old = (archive / role).read_bytes()
+            self.assertEqual((row["bytes"], row["sha256"]), (len(old), hashlib.sha256(old).hexdigest()))
+            (rebuilt / slot.relative_to(current)).write_bytes(old)
+        fresh = ["alpha=" + str(rebuilt), self.bind[1]]
+        checked = decoded(call("attest", self.plan, "--through-wave", 1, *fresh))
+        self.assertEqual(checked["receipt"], receipt)
+
+    def test_archive_scope_drift_and_gap_boundaries(self):
+        self.create(profile="fifo")
+        current = self.roots["alpha"]
+        archive = self.directory / "old-alpha"
+        shutil.copytree(current, archive)
+        donor = archive / BASE
+        good = donor.read_bytes()
+        self.apply("alpha", DEBOUNCE, BASE)
+        slot = (current / BASE).with_name("base.py.bak-pre-debouncefifo")
+        slot.unlink()
+        archive_args = ["--archive", "alpha=" + str(archive)]
+        self.assertEqual(self.backup_report(expected=1)["issues"][0]["reason"], "archive-not-supplied")
+        donor.write_bytes(bytes([good[0] ^ 1]) + good[1:])
+        # The right bytes in another patch or label do not cover this slot.
+        (archive / RUN).write_bytes(good)
+        self.assertEqual(self.backup_report(archive_args, 1)["issues"][0]["reason"], "archive-bytes-missing")
+        self.assertEqual(self.backup_report(["--archive", "beta=" + str(archive)], 1)["files"], [])
+        other = donor.with_name(donor.name + ".bak-pre-debouncefifo.upgrade.2")
+        other.write_bytes(good)
+        self.assertEqual(self.backup_report(archive_args)["files"][0]["archive_file"], "upgrade2")
+        extra = slot.with_name(slot.name + ".2")
+        extra.write_bytes(good)
+        self.assertEqual(self.backup_report(archive_args, 1)["issues"][0]["file"], "install2")
+        extra.unlink()
+        slot.write_bytes(bytes([good[0] ^ 1]) + good[1:])
+        self.assertEqual(self.backup_report(archive_args, 1)["issues"][0]["reason"], "unexpected-or-changed-file")
+        slot.unlink()
+        worker = self.roots["beta"] / RUN
+        old = worker.read_bytes()
+        worker.write_bytes(old + b"# changed")
+        held = self.backup_report(archive_args, 1)
+        self.assertEqual((held["issues"][0]["label"], held["files"]), ("beta", []))
+        worker.write_bytes(old)
+        self.assertEqual(self.backup_report(archive_args)["state"], "covered")
+        invalid = call("rehearse-backups", self.plan, "--through-wave", 1, "--archive", self.bind[0], *self.bind)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("archive-overlaps-current-checkout", invalid.stderr)
 
     def test_zero_slot_reserve_and_budget_validation(self):
         alpha = self.roots["alpha"] / BASE
