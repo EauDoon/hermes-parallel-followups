@@ -1,7 +1,7 @@
 """Observe fixed files and reconstruct an offline rollout from its saved plan."""
 from pathlib import Path
 
-from rehearsal_inputs import Invalid, TARGET, changes, image, paths, snapshot
+from rehearsal_inputs import Invalid, TARGET, changed_targets, changes, image, paths, snapshot
 from rehearsal_plan import steps
 
 
@@ -29,6 +29,10 @@ def observations(record, roots):
                 source_bytes[label, name] = len(data["target"])
             except Invalid as err:
                 observed[label, name] = str(err)
+    captured = {key: observed[key] for key in source_bytes}
+    for key in changed_targets(roots, captured):
+        observed[key] = "input-changed"
+        del source_bytes[key]
     return observed, source_bytes
 
 

@@ -8,7 +8,7 @@ import tempfile
 
 from fleet_preflight import PROFILES
 from inspect_gateway import PATCHES
-from rehearsal_inputs import (HEX, SLOTS, TARGET, Invalid, digest, image, keys, paths,
+from rehearsal_inputs import (HEX, SLOTS, TARGET, Invalid, changed_targets, digest, image, keys, paths,
                               read_json, require, rollout, snapshot, valid_image)
 
 FORMAT = "hermes.rehearsal/v2"
@@ -121,6 +121,12 @@ def plan(sites, roots):
         for index, site in enumerate(sites):
             stage = Path(directory) / str(index)
             targets[site["label"]] = {name: target_plan(roots[site["label"]], stage, name, site) for name in TARGET}
+    captured = {(label, name): row["before"] for label, rows in targets.items()
+                for name, row in rows.items() if row["before"] is not None}
+    for label, name in changed_targets(roots, captured):
+        # A rehearsal based on an unstable source has no reusable before or after image.
+        targets[label][name] = dict(before=None, after=None, initial=None, action=None,
+                                    rollback_slot=None, error="input-changed")
     body = {"format": FORMAT, "manifest": {"format": "hermes.rollout/v2", "sites": sites},
             "installers": installer_digests(),
             "targets": targets}

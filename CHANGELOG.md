@@ -73,6 +73,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Fixed
 
+- Rehearsal 2.4.1 checks the source and named recovery slots again after reading the fleet. A detected copy refresh now blocks the affected plan or fresh assessment and reports `input-changed`. A sequential canary and worker refresh could previously yield a passing assessment from file states that never coexisted.
+
 - A completed wave keeps its observed boundary receipt even when the recovery budget is now below reserve. Capacity findings remain visible and still block unfinished work.
 
 - Rehearsal recovery holds when a retained backup could mean either an interrupted installer or a restored source. Operators can explicitly confirm rollback and obtain remaining restore steps. Scenario comparison withholds execution order for a blocked fleet.
