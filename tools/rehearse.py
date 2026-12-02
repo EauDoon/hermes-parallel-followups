@@ -9,6 +9,7 @@ import rehearsal_backups
 import rehearsal_decision
 import rehearsal_handoff
 import rehearsal_retreat
+import rehearsal_replan
 import rehearsal_verify_retreat
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
@@ -43,7 +44,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.8.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.9.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -97,6 +98,12 @@ def main(argv=None):
     verify_retreat.add_argument("saved", type=Path, metavar="REPORT")
     verify_retreat.add_argument("--expect-id", help="independently retained canonical report SHA-256")
     verify_retreat.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    replan = commands.add_parser("replan-retreat", help="rehearse a successor plan from a verified retreat")
+    replan.add_argument("plan", type=Path)
+    replan.add_argument("saved", type=Path, metavar="REPORT")
+    replan.add_argument("--manifest", required=True, type=Path)
+    replan.add_argument("--expect-id", help="independently retained canonical report SHA-256")
+    replan.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     backups = commands.add_parser("rehearse-backups", help="test missing backup coverage from offline archives")
     backups.add_argument("plan", type=Path)
     backups.add_argument("--through-wave", required=True, type=int)
@@ -128,6 +135,11 @@ def main(argv=None):
             sites = rollout(read_json(args.manifest))
             result = plan(sites, bindings(args.checkouts, sites))
             code = int(not summary(result)["ready"])
+        elif args.command == "replan-retreat":
+            record = load_plan(args.plan)
+            sites = rollout(read_json(args.manifest))
+            result = rehearsal_replan.successor(record, args.saved, sites, args.checkouts, args.expect_id)
+            code = int(result.get("state") == "hold")
         elif args.command == "compare":
             result = compare(load_plan(args.left), load_plan(args.right))
         else:

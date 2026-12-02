@@ -12,7 +12,7 @@ from test_installer_status import DEBOUNCE, ROUTER, unpatched
 from test_rehearsal import BASE, RUN, call, decoded, inventory, site
 
 
-class WaveTests(unittest.TestCase):
+class WaveFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -54,6 +54,8 @@ class WaveTests(unittest.TestCase):
                                 capture_output=True, check=False)
         self.assertEqual(result.returncode, 0, result.stdout)
 
+
+class WaveTests(WaveFixture):
     def test_canary_boundary_receipt_rechecks_backup_and_future_sites(self):
         self.create()
         first = self.wave()

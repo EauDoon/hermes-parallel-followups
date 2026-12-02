@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.8.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.9.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -400,6 +400,21 @@ The reviewer reconstructs the projected inventory from the plan and the report's
 For example, restoring a worker source and losing its newly retained backup can return the fleet to an earlier wave's exact inventory. Ordinary wave attestation then passes, but the receiving copy diverges from the saved retreat because its backup is missing. `python3 tests/test_rehearsal_waves.py` reproduces this case and verifies a separately restored receiver.
 
 To bind the handoff to a specific report, retain its `report_id` independently and pass it with `--expect-id`. The ID is SHA-256 over the parsed report serialized as compact, key-sorted ASCII JSON. A sender can obtain it by running the same check against its copy, including when the result is pending. This ID covers the report's boundary and rollback premise as well as the file projection. A mismatch returns a hold. Invalid reports exit 2. A verified result establishes sampled byte agreement with the supplied evidence. File history, authorship, metadata and subsequent writes remain outside that check.
+
+### Start a successor rollout after a verified retreat
+
+After rollback, `recover` can require a new forward plan. Use `replan-retreat` when the next rollout must start from the exact named sources and retained backups in a saved successful retreat. Supply the predecessor plan, saved retreat report, successor manifest, and current offline copies of all predecessor sites. The new manifest can change profiles, wave order, and pinned-source policy. It must keep the same site labels.
+
+```bash
+python3 tools/rehearse.py replan-retreat first.json retreat.json --manifest next-rollout.json \
+  canary=/received/a worker=/received/b > successor.json
+```
+
+The command verifies the receiver against the saved report, rehearses the successor manifest using the local installers, and compares each site's captured starting inventory with the agreed projection. For example, an unchanged worker source may have retained an identical backup during rollback. Losing that backup between verification and planning would change the next install from slot reuse to a new write. That mismatch withholds the successor and names the affected file.
+
+On exit 0, stdout is the same standard V2 plan that ordinary `plan` would produce on those exact inputs. Pass it directly to `show`, `forecast`, or `wave`, including with the 2.8 CLI. Keep the predecessor plan and retreat report alongside it to retain the handoff history. The successor's ID covers its own new manifest, installers, and file inventories. For a handoff with an independently retained retreat report ID, pass `--expect-id` as in `verify-retreat`.
+
+A hold exits 1 and emits diagnostic JSON instead of a plan. Check the exit status before consuming redirected output. The diagnostic distinguishes an unverified receiver, a changed or unreadable planner capture, and a successor rehearsal blocked by its new policy or patch requirements. Invalid inputs, including a changed label set, exit 2. Passing establishes agreement for the sampled named files. Use fresh observations for subsequent wave admission. Run `python3 tests/test_rehearsal_replan.py` to reproduce loss of a recovery slot between the two reads and a successful retry after its bytes are restored.
 
 ### Hand wave evidence to another operator
 
