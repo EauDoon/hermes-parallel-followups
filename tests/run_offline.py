@@ -13,7 +13,7 @@ CHECKS = (
     "test_validate_upstream.py", "test_debounce_flush.py", "test_installer_parity.py",
     "test_installed_hermes_guard.py", "test_versioning.py", "test_recovery_slots.py",
     "test_inspect_gateway.py", "test_fleet_preflight.py", "test_rehearsal.py", "test_rehearsal_waves.py",
-    "test_rehearsal_handoff.py", "test_rehearsal_decisions.py", "test_installer_generations.py", "test_installer_status.py", "test_installer_diff.py",
+    "test_rehearsal_handoff.py", "test_rehearsal_decisions.py", "test_rehearsal_replan.py", "test_installer_generations.py", "test_installer_status.py", "test_installer_diff.py",
 )
 # Documented in the README as separate from the offline suite because they
 # import a patched Hermes from HERMES_ROOT (default /opt/hermes);

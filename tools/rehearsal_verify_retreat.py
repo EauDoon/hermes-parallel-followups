@@ -59,9 +59,18 @@ def validate(record, saved):
     return initial, final, sequence
 
 
-def verify(record, path, specs, expected_id):
+def load_retreat(record, path):
     saved = read_json(path, 128 * 1024)
-    initial, final, sequence = validate(record, saved)
+    return saved, validate(record, saved)
+
+
+def verify(record, path, specs, expected_id):
+    saved, images = load_retreat(record, path)
+    return check_receiver(record, saved, images, specs, expected_id)
+
+
+def check_receiver(record, saved, images, specs, expected_id):
+    initial, final, sequence = images
     report_id = checksum(saved)
     base = {"report_id": report_id, "keep_through": saved["keep_through"], "total_restores": len(sequence),
             "projected_inventory_sha256": saved["projected_inventory_sha256"]}
