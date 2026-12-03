@@ -10,6 +10,7 @@ import rehearsal_decision
 import rehearsal_handoff
 import rehearsal_retreat
 import rehearsal_replan
+import rehearsal_succession
 import rehearsal_verify_retreat
 from rehearsal_inputs import Invalid, bindings, read_json, require, rollout
 from rehearsal_observe import compare_images, entries, observations, recover
@@ -44,7 +45,7 @@ def compare(left, right):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.9.0")
+    parser.add_argument("--version", action="version", version="Hermes offline rehearsal 2.10.0")
     commands = parser.add_subparsers(required=True, dest="command")
     create = commands.add_parser("plan", help="rehearse a manifest and print a portable plan")
     create.add_argument("--manifest", required=True, type=Path)
@@ -104,6 +105,13 @@ def main(argv=None):
     replan.add_argument("--manifest", required=True, type=Path)
     replan.add_argument("--expect-id", help="independently retained canonical report SHA-256")
     replan.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    review = commands.add_parser("review-successor", help="check a saved successor against archived retreat and policy")
+    review.add_argument("plan", type=Path, metavar="PREDECESSOR")
+    review.add_argument("saved", type=Path, metavar="REPORT")
+    review.add_argument("successor", type=Path, metavar="SUCCESSOR")
+    review.add_argument("--manifest", required=True, type=Path)
+    review.add_argument("--expect-report-id", help="independently retained canonical retreat report ID")
+    review.add_argument("--expect-successor-id", help="independently retained successor plan ID")
     backups = commands.add_parser("rehearse-backups", help="test missing backup coverage from offline archives")
     backups.add_argument("plan", type=Path)
     backups.add_argument("--through-wave", required=True, type=int)
@@ -135,6 +143,11 @@ def main(argv=None):
             sites = rollout(read_json(args.manifest))
             result = plan(sites, bindings(args.checkouts, sites))
             code = int(not summary(result)["ready"])
+        elif args.command == "review-successor":
+            result = rehearsal_succession.review(load_plan(args.plan), args.saved, load_plan(args.successor),
+                                                 rollout(read_json(args.manifest)), args.expect_report_id,
+                                                 args.expect_successor_id)
+            code = int(result["state"] != "consistent")
         elif args.command == "replan-retreat":
             record = load_plan(args.plan)
             sites = rollout(read_json(args.manifest))

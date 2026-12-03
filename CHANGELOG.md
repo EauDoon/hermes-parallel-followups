@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Rehearsal 2.10 reviews an archived successor plan against its predecessor, saved retreat and intended manifest. It identifies changed rollout policy or starting files and accepts independently retained report and successor IDs.
+
 - Rehearsal 2.9 creates a ready V2 successor plan after a verified retreat. The successor accepts a revised manifest for the same sites and checks its own starting captures against the saved projection, including retained recovery files.
 
 - Rehearsal 2.8 verifies a receiving fleet against a saved 2.7 or later retreat projection, including retained backups. It distinguishes exact completion, a matching intermediate restore, and unrelated drift, and can check an independently retained report ID.

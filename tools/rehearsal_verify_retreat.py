@@ -1,6 +1,6 @@
 """Verify an offline receiver against a saved successful 2.7+ retreat report."""
 from rehearsal_decision import file_differences
-from rehearsal_inputs import HEX, MAX_FILE, bindings, keys, read_json, require
+from rehearsal_inputs import HEX, MAX_FILE, bindings, digest, keys, read_json, require
 from rehearsal_observe import compare_images, fleet_hash, inventory_observations, recover
 from rehearsal_plan import checksum, steps
 
@@ -45,6 +45,8 @@ def validate(record, saved):
             saved["state"] == ("rehearsed" if sequence else "already-at-source-boundary"), "invalid-retreat-sequence")
     final = projected_images(record, phases, saved)
     initial = dict(final)
+    empty_hash = digest(b"")
+    lengths = {empty_hash: 0}
     for (label, name), proof in zip(sequence, saved["restores"]):
         keys(proof, ("label", "patch", "slot", "bytes", "from_sha256", "restored_sha256"))
         row = record["targets"][label][name]
@@ -53,6 +55,9 @@ def validate(record, saved):
                 proof["from_sha256"] == row["after"]["target"] and
                 proof["restored_sha256"] == row["before"]["target"] == final[label, name].get(slot) and
                 type(proof["bytes"]) is int and 0 <= proof["bytes"] <= MAX_FILE, "invalid-retreat-witness")
+        restored, size = proof["restored_sha256"], proof["bytes"]
+        require((size > 0 or restored == empty_hash) and lengths.setdefault(restored, size) == size,
+                "inconsistent-retreat-witness-length")
         initial[label, name] = row["after"]
     history = recover(record, initial, saved["rollback_started"])
     require(history["state"] != "hold" and history["completed"] == applied, "invalid-retreat-origin")
