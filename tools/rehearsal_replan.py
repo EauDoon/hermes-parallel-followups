@@ -19,16 +19,23 @@ def successor(record, report_path, sites, specs, expected_id):
 
     candidate = plan(sites, bindings(specs, sites))
     _, projected, _ = images
-    differences = []
-    # Pin the planner's actual captures, including pre-existing recovery slots.
-    # A separate successful receiver check cannot bind a subsequent read.
-    for (label, patch), expected in sorted(projected.items()):
-        row = candidate["targets"][label][patch]
-        actual = row["before"] if row["before"] is not None else row["error"]
-        differences.extend(file_differences(label, patch, expected, actual))
+    differences = baseline_differences(candidate, projected)
     if differences:
         return {**hold, "reason": "successor-baseline-changed", "differences": differences}
     assessed = summary(candidate)
     if not assessed["ready"]:
         return {**hold, "reason": "successor-rehearsal-blocked", "waves": assessed["waves"]}
     return candidate
+
+
+def baseline_differences(candidate, projected):
+    """Compare every captured baseline role with the retreat's projected inventory."""
+    differences = []
+    for (label, patch), expected in sorted(projected.items()):
+        if label not in candidate["targets"]:
+            differences.append({"label": label, "patch": patch, "reason": "site-missing-from-successor"})
+            continue
+        row = candidate["targets"][label][patch]
+        actual = row["before"] if row["before"] is not None else row["error"]
+        differences.extend(file_differences(label, patch, expected, actual))
+    return differences
