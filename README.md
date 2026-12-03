@@ -289,7 +289,7 @@ python3 tools/rehearse.py attest first.json canary=/fresh/a worker=/fresh/b
 
 **Migration and evidence**
 
-Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.9.0. Its portable plan uses `hermes.rehearsal/v2`.
+Existing single-target installer commands and `hermes.fleet-preflight/v1` reports remain available. To migrate a fleet, reuse its checkout labels in a new rollout manifest and capture fresh input copies. A V1 report contains aggregate slot counts and cannot reconstruct the bytes needed to rehearse recovery. The standalone installers follow their existing version contract. `tools/rehearse.py --version` identifies the current workflow as 2.10.0. Its portable plan uses `hermes.rehearsal/v2`.
 
 Save plans from a trusted checkout and keep their IDs separately if they will be transferred. The content checksum detects corruption. Anyone who can replace a plan can also recompute the checksum. Restart and drill check that the local installer bytes match the recorded versions. A plan contains labels, hashes, and layout information. Choose labels appropriate for its audience.
 
@@ -415,6 +415,20 @@ The command verifies the receiver against the saved report, rehearses the succes
 On exit 0, stdout is the same standard V2 plan that ordinary `plan` would produce on those exact inputs. Pass it directly to `show`, `forecast`, or `wave`, including with the 2.8 CLI. Keep the predecessor plan and retreat report alongside it to retain the handoff history. The successor's ID covers its own new manifest, installers, and file inventories. For a handoff with an independently retained retreat report ID, pass `--expect-id` as in `verify-retreat`.
 
 A hold exits 1 and emits diagnostic JSON instead of a plan. Check the exit status before consuming redirected output. The diagnostic distinguishes an unverified receiver, a changed or unreadable planner capture, and a successor rehearsal blocked by its new policy or patch requirements. Invalid inputs, including a changed label set, exit 2. Passing establishes agreement for the sampled named files. Use fresh observations for subsequent wave admission. Run `python3 tests/test_rehearsal_replan.py` to reproduce loss of a recovery slot between the two reads and a successful retry after its bytes are restored.
+
+### Review a saved successor after the checkouts are gone
+
+Keep the predecessor plan, its successful retreat report, the proposed successor plan, and a separately retained copy of the intended successor manifest. A recipient can review these four JSON files offline, including plans produced by 2.9. For example, two ready successors can contain the same number of changes yet assign a different canary. A ready plan built after a backup disappeared can also start from a different inventory.
+
+```bash
+python3 tools/rehearse.py review-successor first.json retreat.json successor.json --manifest next-rollout.json
+```
+
+A `consistent` result (exit 0) means the saved plans are ready, the retreat projection agrees with the predecessor, and the successor matches both the intended policy and the projected starting files. The reviewer compares labels, profiles, waves, pinned-source policy, and each recorded source and recovery slot. A `hold` (exit 1) identifies missing or extra sites, changed policy fields, specific file hashes, rehearsal failures, or ID mismatches. Invalid plans or retreat records exit 2, including two restore witnesses that assign different lengths to the same file digest. The report identifies its evidence as `archived-files-only`.
+
+If the recipient has independently retained IDs, supply `--expect-report-id` and `--expect-successor-id` to check the exact artifacts. The report ID also covers historical witness lengths. The successor ID also covers installer and projected after-file hashes. Without these pins, a different internally consistent artifact can pass. Archive review cannot remeasure an original backup, establish authorship or execution, or report the state of a checkout today. Use `verify-retreat` on current offline copies to check the receiving files.
+
+Run `python3 tests/test_rehearsal_replan.py` to reproduce a changed canary and a missing retained backup, then review the correct archive restored under new paths.
 
 ### Hand wave evidence to another operator
 

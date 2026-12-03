@@ -1,5 +1,6 @@
 """Successor plans must start from every byte committed by the retreat projection."""
 from contextlib import redirect_stdout
+import hashlib
 import io
 import json
 import shutil
@@ -70,6 +71,75 @@ class ReplanTests(WaveFixture):
         self.assertEqual(blocked["reason"], "successor-rehearsal-blocked")
         self.assertNotIn("targets", blocked)
 
+    def test_archive_review_finds_wrong_policy_and_lost_slot_without_checkouts(self):
+        self.restore_receiver()
+        intended = self.directory / "intended.json"
+        intended.write_bytes(self.manifest.read_bytes())
+        genuine = self.directory / "genuine.json"
+        genuine.write_text(call(*self.args, *self.bind).stdout, encoding="utf-8")
+        self.set_manifest([site("alpha", "fifo"), site("beta", "parallel", 2)])
+        swapped = self.directory / "swapped.json"
+        swapped.write_text(call(*self.args, *self.bind).stdout, encoding="utf-8")
+        self.slot.unlink()
+        both = self.directory / "both.json"
+        both.write_text(call("plan", "--manifest", self.manifest, *self.bind).stdout, encoding="utf-8")
+        self.set_manifest(self.sites)
+        lost = self.directory / "lost.json"
+        lost.write_text(call("plan", "--manifest", self.manifest, *self.bind).stdout, encoding="utf-8")
+
+        for label, root in self.roots.items():
+            root.rename(self.directory / ("withdrawn-" + label))
+        args = ["review-successor", self.plan, self.report]
+        accepted = decoded(call(*args, genuine, "--manifest", intended))
+        self.assertEqual((accepted["state"], accepted["observation"]), ("consistent", "archived-files-only"))
+        baseline = decoded(call(*args, lost, "--manifest", intended), 1)
+        self.assertEqual(baseline["policy_differences"], [])
+        self.assertEqual([(d["label"], d["patch"], d["file"], d["observed"]) for d in baseline["baseline_differences"]],
+                         [("beta", "router", "install1", None)])
+        policy = decoded(call(*args, swapped, "--manifest", intended), 1)
+        self.assertEqual(policy["baseline_differences"], [])
+        self.assertEqual([(d["label"], d["field"], d["expected"], d["recorded"]) for d in policy["policy_differences"]],
+                         [("alpha", "wave", 2, 1), ("beta", "wave", 1, 2)])
+        compound = decoded(call(*args, both, "--manifest", intended), 1)
+        self.assertEqual(compound["policy_differences"], policy["policy_differences"])
+        self.assertEqual(compound["baseline_differences"], baseline["baseline_differences"])
+        # Reparse an archive restored under unrelated names and a reordered manifest.
+        restored = self.directory / "restored"
+        restored.mkdir()
+        for source in (self.plan, self.report, genuine):
+            value = json.loads(source.read_text(encoding="utf-8"))
+            (restored / source.name).write_text(json.dumps(value), encoding="utf-8")
+        self.set_manifest(list(reversed(self.sites)))
+        again = decoded(call("review-successor", restored / self.plan.name, restored / self.report.name,
+                             restored / genuine.name, "--manifest", self.manifest))
+        self.assertEqual(again, accepted)
+
+    def test_archive_review_distinguishes_consistency_from_pinned_identity(self):
+        self.restore_receiver()
+        candidate = decoded(call(*self.args, *self.bind))
+        path = self.directory / "candidate.json"
+        path.write_text(json.dumps(candidate), encoding="utf-8")
+        args = ["review-successor", self.plan, self.report, path, "--manifest", self.manifest]
+        def canonical(obj):
+            data = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            return hashlib.sha256(data).hexdigest()
+
+        saved = json.loads(self.report.read_text(encoding="utf-8"))
+        pinned = ["--expect-report-id", canonical(saved), "--expect-successor-id", candidate["id"]]
+        self.assertEqual(decoded(call(*args, *pinned))["state"], "consistent")
+        # Reviewing the archive alone cannot remeasure a historical byte count.
+        saved["restores"][0]["bytes"] += 1
+        self.report.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual(decoded(call(*args))["state"], "consistent")
+        self.assertEqual(decoded(call(*args, *pinned), 1)["pin_mismatches"], ["report"])
+        candidate["installers"]["router"] = "2" * 64
+        candidate["id"] = canonical({k: v for k, v in candidate.items() if k != "id"})
+        path.write_text(json.dumps(candidate), encoding="utf-8")
+        self.assertEqual(decoded(call(*args, *pinned), 1)["pin_mismatches"], ["report", "successor"])
+        candidate["id"] = "0" * 64
+        path.write_text(json.dumps(candidate), encoding="utf-8")
+        self.assertEqual(call(*args).returncode, 2)
+
     def test_planner_read_after_receiver_refresh_cannot_start_a_new_lineage(self):
         self.restore_receiver()
         trusted = decoded(call(*self.args, *self.bind))
@@ -97,6 +167,35 @@ class ReplanTests(WaveFixture):
         self.assertEqual(lost["receiver"]["state"], "diverged")
         self.slot.write_bytes(original_bytes)
         self.assertEqual(decoded(call(*self.args, *self.bind)), trusted)
+
+
+class ArchiveWitnessTests(WaveFixture):
+    def test_repeated_restored_digest_requires_one_length(self):
+        shutil.copyfile(self.roots["alpha"] / BASE, self.roots["beta"] / BASE)
+        self.create(profile="fifo")
+        for label in self.roots:
+            self.apply(label, DEBOUNCE, BASE)
+        report = self.directory / "retreat.json"
+        saved = decoded(call("rehearse-retreat", self.plan, "--keep-through", 0, *self.bind))
+        first, second = saved["restores"]
+        self.assertEqual(first["restored_sha256"], second["restored_sha256"])
+        for root in self.roots.values():
+            target = root / BASE
+            shutil.copyfile(target.with_name(target.name + ".bak-pre-debouncefifo"), target)
+        manifest = self.directory / "manifest.json"
+        successor = self.directory / "successor.json"
+        successor.write_text(call("plan", "--manifest", manifest, *self.bind).stdout, encoding="utf-8")
+        args = ["review-successor", self.plan, report, successor, "--manifest", manifest]
+        report.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual(decoded(call(*args))["state"], "consistent")
+        second["bytes"] += 1
+        report.write_text(json.dumps(saved), encoding="utf-8")
+        result = call(*args)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("inconsistent-retreat-witness-length", result.stderr)
+        first["bytes"] = second["bytes"] = 0
+        report.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual(call(*args).returncode, 2)
 
 
 if __name__ == "__main__":
