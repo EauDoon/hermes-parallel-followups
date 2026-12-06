@@ -35,6 +35,24 @@ class FleetTests(unittest.TestCase):
         r = self.run_cli('--patch','debounce','--min-free-slots','8')
         self.assertEqual(r.returncode,1,r.stdout)
 
+    def test_unavailable_baseline_requires_explicit_null_digest(self):
+        self.base.unlink()
+        baseline = self.root / 'unavailable.json'
+        report = json.loads(self.run_cli('--patch', 'debounce', '--format', 'json').stdout)
+        args = ('--patch', 'debounce', '--baseline', str(baseline), '--format', 'json')
+        self.assertIsNone(report['targets'][0]['sha256'])
+        baseline.write_text(json.dumps(report), encoding='utf-8')
+        replay = self.run_cli(*args)
+        self.assertEqual(replay.returncode, 1)
+        self.assertEqual(json.loads(replay.stdout)['summary']['changed'], 0)
+
+        del report['targets'][0]['sha256']
+        baseline.write_text(json.dumps(report), encoding='utf-8')
+        refused = self.run_cli(*args)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('cannot read a valid fleet baseline', refused.stderr)
+        self.assertNotIn('Traceback', refused.stderr)
+
     def test_changes_partial_failure_and_invalid_baseline(self):
         baseline = self.root/'baseline.json'
         baseline.write_text(self.run_cli('--format','json').stdout, encoding='utf-8')
