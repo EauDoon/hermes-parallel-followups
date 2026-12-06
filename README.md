@@ -246,6 +246,24 @@ the gate without hiding its peers. Exit 0 means the requested checks passed,
 included verbatim: choose non-sensitive ones. No patches, gateway or live
 messages are run by the preflight.
 
+
+When the list of sites changes, keep the previous JSON report and compare the
+new list with the same patch selection. For example, if yesterday's report
+inspected the routers at `alpha` and `beta`, run:
+
+```sh
+python3 tools/fleet_preflight.py alpha=./alpha gamma=./gamma --patch router --baseline yesterday.json --compare-membership --format json
+```
+
+The report lists `gamma` under `summary.membership.added`, `beta` under
+`removed`, and `alpha` under `common`. An included checkout that cannot
+be inspected appears as `UNAVAILABLE` and blocks its target. A removed
+label simply means it was absent from this invocation. Only current targets
+appear under `targets`, so this report can become the next baseline. Field
+changes and inspection gates keep their per-target counts. Add
+`--fail-on-drift` to exit 1 if labels changed even when all inspected targets
+passed. The membership summary then sets `drift_gate_failed` to true.
+
 ## Offline deployment rehearsal V2
 
 Previously, `fleet_preflight.py` could compare the current patch layout with a profile. Operators still had to establish which files an upgrade would produce, which backups it would consume, and where to resume after an interruption. The V2 workflow takes a rollout manifest and offline copies of the checkouts, rehearses both installers, and saves the before, after, and recovery-file hashes. It runs no gateway and has no command for changing the supplied checkout.
