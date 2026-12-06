@@ -71,12 +71,16 @@ def main(argv=None):
     p.add_argument("--require-pinned", action="store_true")
     p.add_argument("--min-free-slots", type=int, choices=range(9), default=0)
     p.add_argument("--baseline", type=Path, help="previous JSON report, same labels and selection")
+    p.add_argument("--compare-membership", action="store_true",
+                   help="compare a changed set of checkout labels against a baseline with the same patch selection")
     p.add_argument("--fail-on-drift", action="store_true")
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
     if len(a.checkouts) > 24 or (a.fail_on_drift and not a.baseline):
         p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
+    if a.compare_membership and not a.baseline:
+        p.error("--compare-membership requires --baseline")
     sites = {}
     for spec in a.checkouts:
         label, eq, path = spec.partition("=")
@@ -88,8 +92,19 @@ def main(argv=None):
     except (OSError, ValueError, TypeError, RecursionError):
         p.error("cannot read a valid fleet baseline")
     selected = [t for t in TARGETS if a.patch in ("both", t[0])]
-    if baseline is not None and set(baseline) != {(label, t[0]) for label in sites for t in selected}:
-        p.error("baseline labels and patch selection must match exactly")
+    membership = None
+    if baseline is not None:
+        previous = {label for label, _ in baseline}
+        if a.compare_membership:
+            expected = {(label, target[0]) for label in previous for target in selected}
+            if not 1 <= len(previous) <= 24 or baseline.keys() != expected:
+                p.error("baseline must contain the same patch selection for every previous label")
+            added = sorted(sites.keys() - previous)
+            removed = sorted(previous - sites.keys())
+            membership = {"added": added, "removed": removed, "common": sorted(previous & sites.keys()),
+                          "drift_gate_failed": bool(a.fail_on_drift and (added or removed))}
+        elif set(baseline) != {(label, t[0]) for label in sites for t in selected}:
+            p.error("baseline labels and patch selection must match exactly")
     rows = []
     for label, root in sorted(sites.items()):
         for target in selected:
@@ -104,13 +119,16 @@ def main(argv=None):
                 reasons.append("source-not-pinned")
             if any(n < a.min_free_slots for n in row["free_slots"].values()):
                 reasons.append("recovery-capacity")
-            changed = [] if baseline is None else [f for f in row if row[f] != baseline[label, name][f]]
+            prior = baseline.get((label, name)) if baseline is not None else None
+            changed = [] if prior is None else [field for field in row if row[field] != prior[field]]
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if membership is not None:
+        summary["membership"] = membership
     if a.format == "json":
         print(json.dumps({"format": FORMAT, "summary": summary, "targets": rows}, indent=2))
     elif a.format == "jsonl":
@@ -122,7 +140,11 @@ def main(argv=None):
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
                   "gate=" + (",".join(r["reasons"]) or "pass"))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
-    return int(bool(summary["blocked"]))
+        if membership is not None:
+            for group in ("added", "removed", "common"):
+                print(f"{group}=" + (",".join(membership[group]) or "none"))
+            print("membership_gate=" + ("baseline-drift" if membership["drift_gate_failed"] else "pass"))
+    return int(bool(summary["blocked"] or (membership and membership["drift_gate_failed"])))
 
 
 if __name__ == "__main__":

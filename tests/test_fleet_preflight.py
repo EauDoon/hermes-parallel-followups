@@ -53,6 +53,68 @@ class FleetTests(unittest.TestCase):
         self.assertIn('cannot read a valid fleet baseline', refused.stderr)
         self.assertNotIn('Traceback', refused.stderr)
 
+    def test_membership_comparison_and_baseline_rotation(self):
+        baseline = self.root / 'before.json'
+        saved = self.run_cli('retired=' + str(self.root), '--patch', 'router', '--format', 'json')
+        self.assertEqual(saved.returncode, 0)
+        baseline.write_text(saved.stdout, encoding='utf-8')
+        compare = ('zulu=' + str(self.root), 'new=' + str(self.root), '--patch', 'router', '--baseline', str(baseline))
+        self.assertEqual(self.run_cli(*compare).returncode, 2)
+        result = self.run_cli(*compare, '--compare-membership', '--format', 'json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        membership = {'added': ['new', 'zulu'], 'removed': ['retired'], 'common': ['alpha'],
+                      'drift_gate_failed': False}
+        self.assertEqual(report['summary']['membership'], membership)
+        self.assertEqual([row['label'] for row in report['targets']], ['alpha', 'new', 'zulu'])
+        self.assertEqual((report['summary']['blocked'], report['summary']['changed']), (0, 0))
+        self.assertNotIn(str(self.root), result.stdout)
+        gated = self.run_cli(*compare, '--compare-membership', '--fail-on-drift', '--format', 'jsonl')
+        self.assertEqual(gated.returncode, 1)
+        lines = [json.loads(line) for line in gated.stdout.splitlines()]
+        self.assertEqual([line['target']['label'] for line in lines[:-1]], ['alpha', 'new', 'zulu'])
+        self.assertEqual(lines[-1]['summary']['membership'], {**membership, 'drift_gate_failed': True})
+
+        baseline.write_text(result.stdout, encoding='utf-8')
+        strict = self.run_cli(*compare, '--fail-on-drift', '--format', 'json')
+        self.assertEqual(strict.returncode, 0, strict.stderr)
+        self.assertNotIn('membership', json.loads(strict.stdout)['summary'])
+
+    def test_membership_distinguishes_failed_inspections_from_removals(self):
+        baseline = self.root / 'before.json'
+        baseline.write_text(self.run_cli('retired=' + str(self.root), '--format', 'json').stdout, encoding='utf-8')
+        self.base.unlink()
+        compare = ('unavailable=' + str(self.root / 'missing'), '--baseline', str(baseline), '--compare-membership')
+        result = self.run_cli(*compare, '--fail-on-drift', '--format', 'json')
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['summary']['membership'],
+                         {'added': ['unavailable'], 'removed': ['retired'], 'common': ['alpha'],
+                          'drift_gate_failed': True})
+        rows = {(row['label'], row['patch']): row for row in report['targets']}
+        self.assertEqual(rows['alpha', 'debounce']['reasons'], ['inspection-unavailable', 'baseline-drift'])
+        self.assertEqual(rows['unavailable', 'router']['reasons'], ['inspection-unavailable'])
+        self.assertEqual(rows['unavailable', 'router']['changed'], [])
+        self.assertEqual(report['summary']['changed'], 1)
+        self.assertEqual(report['summary']['blocked'], 3)
+        table = self.run_cli(*compare)
+        self.assertIn('removed=retired', table.stdout)
+        self.assertIn('common=alpha', table.stdout)
+
+    def test_membership_requires_complete_baseline_with_matching_patch_selection(self):
+        baseline = self.root / 'before.json'
+        saved = json.loads(self.run_cli('retired=' + str(self.root), '--format', 'json').stdout)
+        self.assertEqual(self.run_cli('--compare-membership').returncode, 2)
+        args = ('--compare-membership', '--baseline', str(baseline))
+        baseline.write_text(json.dumps(saved), encoding='utf-8')
+        self.assertEqual(self.run_cli(*args, '--patch', 'router').returncode, 2)
+        for rows in ([], saved['targets'][:-1], [*saved['targets'], saved['targets'][0]]):
+            with self.subTest(rows=len(rows)):
+                baseline.write_text(json.dumps({**saved, 'targets': rows}), encoding='utf-8')
+                result = self.run_cli(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+
     def test_changes_partial_failure_and_invalid_baseline(self):
         baseline = self.root/'baseline.json'
         baseline.write_text(self.run_cli('--format','json').stdout, encoding='utf-8')
