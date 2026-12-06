@@ -55,7 +55,7 @@ def read_baseline(path):
                 or (row["state"] != "UNAVAILABLE" and not re.fullmatch(r"[a-f0-9]{64}", row.get("sha256") or ""))):
             raise ValueError("invalid baseline fields")
         if row["state"] == "UNAVAILABLE":
-            if row.get("sha256") is not None or row["free_slots"]:
+            if "sha256" not in row or row["sha256"] is not None or row["free_slots"]:
                 raise ValueError("invalid unavailable target")
         elif set(row["free_slots"]) != set(SLOTS) or not all(type(v) is int and 0 <= v <= 8 for v in row["free_slots"].values()):
             raise ValueError("invalid baseline slots")
