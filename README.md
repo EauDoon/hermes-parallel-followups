@@ -10,7 +10,7 @@ Two source patches for [Nous Research Hermes](https://github.com/NousResearch/he
 
 You need Python 3.10+, a Hermes source checkout with `gateway/`, and `display.busy_input_mode: queue`. These are operator-installed patches, not an LLM skill.
 
-**1. Inspect without writing:**
+1. Inspect without writing:
 
 ```bash
 git clone https://github.com/EauDoon/hermes-parallel-followups.git
@@ -20,7 +20,7 @@ python3 tools/inspect_gateway.py /path/to/hermes --mode install-check
 
 For a fresh installation, expect `APPLICABLE` for each target you intend to patch. Stop on a refusal. To preview the actual edit, run the corresponding installer with `--diff`.
 
-**2. Stop the gateway and other source writers.** Apply the [FIFO patch](patches/apply_debounce_fifo_patch.py) first. Run the [router patch](patches/apply_busy_overflow_router_patch.py) only if you also need parallel follow-ups.
+2. Stop the gateway and other source writers. Apply the [FIFO patch](patches/apply_debounce_fifo_patch.py) first. Run the [router patch](patches/apply_busy_overflow_router_patch.py) only if you also need parallel follow-ups.
 
 ```bash
 python3 patches/apply_debounce_fifo_patch.py /path/to/hermes/gateway/platforms/base.py
@@ -28,7 +28,7 @@ python3 patches/apply_debounce_fifo_patch.py /path/to/hermes/gateway/platforms/b
 python3 patches/apply_busy_overflow_router_patch.py /path/to/hermes/gateway/run.py
 ```
 
-**3. Restart and inspect.** Each changed target should report `STATUS CURRENT`. If you skipped the router, it should remain `UNPATCHED`.
+3. Restart the gateway. Each patched target reports `STATUS CURRENT`; if you skipped the optional router it reports `STATUS UNPATCHED`.
 
 ```bash
 python3 tools/inspect_gateway.py /path/to/hermes
