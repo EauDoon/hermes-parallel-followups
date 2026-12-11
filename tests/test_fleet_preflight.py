@@ -180,6 +180,30 @@ class FleetTests(unittest.TestCase):
         self.assertIn('removed=retired', table.stdout)
         self.assertIn('common=alpha', table.stdout)
 
+    def test_partial_json_capture_cannot_turn_an_existing_site_into_an_addition(self):
+        path = self.root / 'fleet.json'
+        sites = ('beta=' + str(self.root), '--format', 'json')
+        options = (*sites, '--baseline', str(path), '--compare-membership', '--fail-on-drift')
+        capture = self.run_cli(*sites)
+        self.assertEqual(capture.returncode, 0, capture.stderr)
+        report = json.loads(capture.stdout)
+        self.assertEqual(report['summary']['targets'], 4)
+        path.write_text(capture.stdout, encoding='utf-8')
+        replay = self.run_cli(*options)
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertEqual(json.loads(replay.stdout)['summary']['membership']['added'], [])
+        del report['targets'][2:]
+        path.write_text(json.dumps(report), encoding='utf-8')
+        refused = self.run_cli(*options)
+        self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+        self.assertIn('cannot read a valid fleet baseline', refused.stderr)
+        # Target-only baselines from earlier callers have no recorded count.
+        del report['summary']
+        path.write_text(json.dumps(report), encoding='utf-8')
+        added = self.run_cli(*options)
+        self.assertEqual(added.returncode, 1, added.stderr)
+        self.assertEqual(json.loads(added.stdout)['summary']['membership']['added'], ['beta'])
+
     def test_membership_requires_complete_baseline_with_matching_patch_selection(self):
         baseline = self.root / 'before.json'
         saved = json.loads(self.run_cli('retired=' + str(self.root), '--format', 'json').stdout)
