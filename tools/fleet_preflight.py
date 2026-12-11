@@ -49,10 +49,13 @@ def jsonl_targets(data):
     footer = json.loads(lines[-1])
     if not isinstance(footer, dict) or footer.get("format") != FORMAT or set(footer) != {"format", "summary"}:
         raise ValueError("missing fleet JSONL summary")
-    summary = footer["summary"]
-    if not isinstance(summary, dict) or type(summary.get("targets")) is not int or summary["targets"] != len(targets):
-        raise ValueError("fleet JSONL target count does not match summary")
+    check_target_count(footer["summary"], len(targets))
     return targets
+
+
+def check_target_count(summary, count):
+    if not isinstance(summary, dict) or type(summary.get("targets")) is not int or summary["targets"] != count:
+        raise ValueError("fleet target count does not match summary")
 
 
 def read_baseline(path):
@@ -68,6 +71,8 @@ def read_baseline(path):
         if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
             raise ValueError("not a fleet report")
         targets = report["targets"]
+        if "summary" in report:
+            check_target_count(report["summary"], len(targets))
     rows = {}
     for row in targets:
         if not isinstance(row, dict) or not isinstance(row.get("label"), str) or row.get("patch") not in ("debounce", "router"):
