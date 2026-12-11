@@ -88,6 +88,32 @@ class FleetTests(unittest.TestCase):
                 invalid = self.run_cli(*sites, *args)
                 self.assertEqual((invalid.returncode, invalid.stdout), (2, ''))
 
+    def test_jsonl_capture_replays_as_a_complete_baseline(self):
+        path = self.root / 'baseline.jsonl'
+        captured = self.run_cli('--format', 'jsonl', '--expect', 'base')
+        self.assertEqual(captured.returncode, 0, captured.stderr)
+        path.write_text(captured.stdout, encoding='utf-8')
+        options = ('--baseline', str(path), '--fail-on-drift', '--format', 'json')
+        unchanged = self.run_cli(*options)
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertEqual(json.loads(unchanged.stdout)['summary']['changed'], 0)
+
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'saved')
+        drift = self.run_cli(*options)
+        self.assertEqual(drift.returncode, 1, drift.stderr)
+        debounce, router = json.loads(drift.stdout)['targets']
+        self.assertEqual((debounce['changed'], debounce['reasons']), (['free_slots'], ['baseline-drift']))
+        self.assertEqual(router['changed'], [])
+        records = [json.loads(line) for line in captured.stdout.splitlines()]
+        one, two, footer = records
+        for incomplete in ([one, two], [one, footer], [one, one, footer], [footer, one, two],
+                           [one, {**two, 'format': 'other'}, footer]):
+            with self.subTest(records=incomplete):
+                path.write_text('\n'.join(json.dumps(row) for row in incomplete), encoding='utf-8')
+                refused = self.run_cli(*options)
+                self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+                self.assertIn('cannot read a valid fleet baseline', refused.stderr)
+
     def test_unavailable_baseline_requires_explicit_null_digest(self):
         self.base.unlink()
         baseline = self.root / 'unavailable.json'
