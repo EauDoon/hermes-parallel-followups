@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -34,6 +35,28 @@ class FleetTests(unittest.TestCase):
         self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'copy')
         r = self.run_cli('--patch','debounce','--min-free-slots','8')
         self.assertEqual(r.returncode,1,r.stdout)
+
+    def test_mixed_rollout_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            canary = Path(directory) / 'canary'
+            shutil.copytree(self.root, canary)
+            subprocess.run([sys.executable, str(DEBOUNCE), str(canary / 'gateway/platforms/base.py')], check=True,
+                           capture_output=True)
+            sites = ('canary=' + str(canary), '--format', 'json')
+            passed = self.run_cli(*sites, '--expect', 'base', '--expect-site', 'canary=fifo')
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+            rows = json.loads(passed.stdout)['targets']
+            self.assertEqual([(r['label'], r['patch'], r['expected_state'], r['state']) for r in rows], [
+                ('alpha', 'debounce', 'UNPATCHED', 'UNPATCHED'), ('alpha', 'router', 'UNPATCHED', 'UNPATCHED'),
+                ('canary', 'debounce', 'CURRENT', 'CURRENT'), ('canary', 'router', 'UNPATCHED', 'UNPATCHED')])
+            failed = self.run_cli(*sites, '--expect-site', 'alpha=base', '--expect-site', 'canary=parallel')
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual([(r['label'], r['patch']) for r in json.loads(failed.stdout)['targets'] if r['reasons']],
+                             [('canary', 'router')])
+            for options in (['alpha=base'], ['other=fifo'], ['canary=unknown'], ['alpha=base', 'alpha=fifo']):
+                args = [arg for value in options for arg in ('--expect-site', value)]
+                invalid = self.run_cli(*sites, *args)
+                self.assertEqual((invalid.returncode, invalid.stdout), (2, ''))
 
     def test_unavailable_baseline_requires_explicit_null_digest(self):
         self.base.unlink()
