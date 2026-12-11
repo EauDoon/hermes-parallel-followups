@@ -35,16 +35,41 @@ def summarize(report):
             "sha256": digest if complete else None, "free_slots": slots if complete else {}}
 
 
+def jsonl_targets(data):
+    lines = data.splitlines()
+    # A complete export contains one line per target and a final summary.
+    if not 2 <= len(lines) <= 49:
+        raise ValueError("incomplete fleet JSONL report")
+    targets = []
+    for line in lines[:-1]:
+        record = json.loads(line)
+        if not isinstance(record, dict) or record.get("format") != FORMAT or set(record) != {"format", "target"}:
+            raise ValueError("invalid fleet JSONL target record")
+        targets.append(record["target"])
+    footer = json.loads(lines[-1])
+    if not isinstance(footer, dict) or footer.get("format") != FORMAT or set(footer) != {"format", "summary"}:
+        raise ValueError("missing fleet JSONL summary")
+    summary = footer["summary"]
+    if not isinstance(summary, dict) or type(summary.get("targets")) is not int or summary["targets"] != len(targets):
+        raise ValueError("fleet JSONL target count does not match summary")
+    return targets
+
+
 def read_baseline(path):
     with path.open("rb") as stream:
         data = stream.read(262145)
     if len(data) > 262144:
         raise ValueError("baseline too large")
-    report = json.loads(data)
-    if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
-        raise ValueError("not a fleet report")
+    try:
+        report = json.loads(data)
+    except json.JSONDecodeError:
+        targets = jsonl_targets(data)
+    else:
+        if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
+            raise ValueError("not a fleet report")
+        targets = report["targets"]
     rows = {}
-    for row in report["targets"]:
+    for row in targets:
         if not isinstance(row, dict) or not isinstance(row.get("label"), str) or row.get("patch") not in ("debounce", "router"):
             raise ValueError("invalid baseline target")
         key = row["label"], row["patch"]
@@ -72,7 +97,7 @@ def main(argv=None):
                    help="set one checkout's expected profile (base, fifo, parallel); repeat for a mixed fleet")
     p.add_argument("--require-pinned", action="store_true")
     p.add_argument("--min-free-slots", type=int, choices=range(9), default=0)
-    p.add_argument("--baseline", type=Path, help="previous JSON report, same labels and selection")
+    p.add_argument("--baseline", type=Path, help="previous JSON or JSONL report, same labels and selection")
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
     p.add_argument("--fail-on-drift", action="store_true")
