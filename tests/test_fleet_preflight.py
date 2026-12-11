@@ -36,6 +36,36 @@ class FleetTests(unittest.TestCase):
         r = self.run_cli('--patch','debounce','--min-free-slots','8')
         self.assertEqual(r.returncode,1,r.stdout)
 
+    def test_global_expectations_and_thresholds_survive_export_and_baseline_replay(self):
+        args = ('--patch', 'router', '--format', 'json')
+        baseline = self.root / 'before.json'
+        for profile in ('base', 'fifo'):
+            result = self.run_cli(*args, '--expect', profile, '--min-free-slots', '8')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            row, = report['targets']
+            self.assertEqual((row['expected_profile'], row['expected_state'], row['state']),
+                             (profile, 'UNPATCHED', 'UNPATCHED'))
+            self.assertEqual(report['summary']['inspection_requirements'],
+                             {'require_pinned': False, 'min_free_slots': 8})
+            baseline.write_text(result.stdout, encoding='utf-8')
+
+        gated = ('--patch', 'router', '--expect', 'parallel', '--require-pinned',
+                 '--baseline', str(baseline), '--fail-on-drift')
+        result = self.run_cli(*gated, '--format', 'jsonl')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        target, totals = map(json.loads, result.stdout.splitlines())
+        self.assertEqual(target['target']['expected_state'], 'CURRENT')
+        self.assertIn('profile-mismatch', target['target']['reasons'])
+        self.assertEqual(totals['summary']['changed'], 0)
+        self.assertTrue(totals['summary']['inspection_requirements']['require_pinned'])
+        table = self.run_cli(*gated)
+        self.assertIn('expected=parallel/CURRENT', table.stdout)
+        self.assertIn('require_pinned=True min_free_slots=0', table.stdout)
+        plain = json.loads(self.run_cli(*args).stdout)
+        self.assertNotIn('expected_profile', plain['targets'][0])
+        self.assertNotIn('inspection_requirements', plain['summary'])
+
     def test_mixed_rollout_profiles(self):
         with tempfile.TemporaryDirectory() as directory:
             canary = Path(directory) / 'canary'

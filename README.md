@@ -97,7 +97,7 @@ During a staged rollout, check the canary and the unpatched control together:
 python3 tools/fleet_preflight.py canary=/copies/canary control=/copies/control --expect base --expect-site canary=fifo --format json
 ```
 
-Each target reports its expected profile and state. A mismatch exits 1. To require an explicit profile for every checkout, omit the default and repeat `--expect-site` for every label.
+Each target reports its expected profile and state for both uniform and mixed fleets. A report with a pin or recovery-capacity requirement also records the applied threshold in its summary. Reusing the report as a baseline compares the captured checkout state. A mismatch exits 1. To require an explicit profile for every checkout, omit the default and repeat `--expect-site` for every label.
 
 For a rollout, supply a manifest and stationary, offline copies of every checkout. Rehearsal runs installers on disposable copies, records source and backup hashes, and tests whether it can restore the previous bytes. It does not patch the supplied checkouts or start a gateway.
 
