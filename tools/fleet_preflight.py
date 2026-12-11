@@ -68,6 +68,8 @@ def main(argv=None):
     p.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
     p.add_argument("--expect", choices=PROFILES)
+    p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
+                   help="set one checkout's expected profile (base, fifo, parallel); repeat for a mixed fleet")
     p.add_argument("--require-pinned", action="store_true")
     p.add_argument("--min-free-slots", type=int, choices=range(9), default=0)
     p.add_argument("--baseline", type=Path, help="previous JSON report, same labels and selection")
@@ -87,6 +89,14 @@ def main(argv=None):
         if not eq or not path or not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", label) or label in sites:
             p.error("expected unique LABEL=PATH (letters, digits, dot, dash or underscore)")
         sites[label] = Path(path)
+    site_profiles = {}
+    for spec in a.expect_site:
+        label, _, profile = spec.partition("=")
+        if label not in sites or label in site_profiles or profile not in PROFILES:
+            p.error("--expect-site requires a unique checkout label and a known profile")
+        site_profiles[label] = profile
+    if site_profiles and not a.expect and sites.keys() != site_profiles.keys():
+        p.error("specify --expect-site for every checkout or use --expect as the default")
     try:
         baseline = read_baseline(a.baseline) if a.baseline else None
     except (OSError, ValueError, TypeError, RecursionError):
@@ -113,7 +123,8 @@ def main(argv=None):
             reasons = []
             if row["state"] == "UNAVAILABLE":
                 reasons.append("inspection-unavailable")
-            if a.expect and row["state"] != PROFILES[a.expect][name]:
+            profile = site_profiles.get(label, a.expect)
+            if profile and row["state"] != PROFILES[profile][name]:
                 reasons.append("profile-mismatch")
             if a.require_pinned and row["source"] != "matched":
                 reasons.append("source-not-pinned")
@@ -124,6 +135,8 @@ def main(argv=None):
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
+            if site_profiles:
+                rows[-1].update(expected_profile=profile, expected_state=PROFILES[profile][name])
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
@@ -138,7 +151,8 @@ def main(argv=None):
     else:
         for r in rows:
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
-                  "gate=" + (",".join(r["reasons"]) or "pass"))
+                  "gate=" + (",".join(r["reasons"]) or "pass"),
+                  *([f"expected={r['expected_profile']}/{r['expected_state']}"] if site_profiles else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
         if membership is not None:
             for group in ("added", "removed", "common"):

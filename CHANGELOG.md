@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Fleet preflight can check different expected profiles for named checkouts in one report.
+
 - Rehearsal 2.10 reviews an archived successor plan against its predecessor, saved retreat and intended manifest. It identifies changed rollout policy or starting files and accepts independently retained report and successor IDs.
 
 - Rehearsal 2.9 creates a ready V2 successor plan after a verified retreat. The successor accepts a revised manifest for the same sites and checks its own starting captures against the saved projection, including retained recovery files.

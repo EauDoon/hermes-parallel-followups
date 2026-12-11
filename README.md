@@ -91,6 +91,14 @@ To inspect up to 24 labeled checkouts without changing them:
 python3 tools/fleet_preflight.py staging=/path/to/hermes --expect fifo --format json
 ```
 
+During a staged rollout, check the canary and the unpatched control together:
+
+```sh
+python3 tools/fleet_preflight.py canary=/copies/canary control=/copies/control --expect base --expect-site canary=fifo --format json
+```
+
+Each target reports its expected profile and state. A mismatch exits 1. To require an explicit profile for every checkout, omit the default and repeat `--expect-site` for every label.
+
 For a rollout, supply a manifest and stationary, offline copies of every checkout. Rehearsal runs installers on disposable copies, records source and backup hashes, and tests whether it can restore the previous bytes. It does not patch the supplied checkouts or start a gateway.
 
 [Manifest example and complete commands](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#offline-deployment-rehearsal-v2) · [Admit a wave](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#admit-and-attest-one-wave) · [Forecast capacity](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#forecast-capacity-for-the-remaining-rollout) · [Rehearse rollback](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#rehearse-rollback-while-keeping-the-canary) · [Verify a receiving copy](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#verify-the-receiving-copy-against-a-saved-retreat) · [Handoff evidence](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#hand-wave-evidence-to-another-operator) · [Check a selected recovery step](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#recheck-one-selected-recovery-step) · [Assess its observed effect](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#assess-the-outcome-of-one-recovery-step).
