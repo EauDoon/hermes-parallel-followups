@@ -135,11 +135,13 @@ def main(argv=None):
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
-            if site_profiles:
+            if profile:
                 rows[-1].update(expected_profile=profile, expected_state=PROFILES[profile][name])
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if a.require_pinned or a.min_free_slots:
+        summary["inspection_requirements"] = {"require_pinned": a.require_pinned, "min_free_slots": a.min_free_slots}
     if membership is not None:
         summary["membership"] = membership
     if a.format == "json":
@@ -152,8 +154,10 @@ def main(argv=None):
         for r in rows:
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
                   "gate=" + (",".join(r["reasons"]) or "pass"),
-                  *([f"expected={r['expected_profile']}/{r['expected_state']}"] if site_profiles else []))
+                  *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if "inspection_requirements" in summary:
+            print(f"require_pinned={a.require_pinned} min_free_slots={a.min_free_slots}")
         if membership is not None:
             for group in ("added", "removed", "common"):
                 print(f"{group}=" + (",".join(membership[group]) or "none"))

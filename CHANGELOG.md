@@ -10,7 +10,7 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
-- Fleet preflight can check different expected profiles for named checkouts in one report.
+- Fleet preflight can check different expected profiles for named checkouts in one report. Saved reports also identify uniform expected profiles and the pin and recovery-capacity requirements used for the decision.
 
 - Rehearsal 2.10 reviews an archived successor plan against its predecessor, saved retreat and intended manifest. It identifies changed rollout policy or starting files and accepts independently retained report and successor IDs.
 
