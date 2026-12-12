@@ -235,6 +235,21 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(strict.returncode, 0, strict.stderr)
         self.assertNotIn('membership', json.loads(strict.stdout)['summary'])
 
+    def test_empty_membership_is_distinct_from_a_checkout_named_none(self):
+        baseline = self.root / 'before.json'
+        named = 'none=' + str(self.root)
+        for before, after, added, removed in (
+            ([named], [], '(none)', 'none'),
+            ([], [named], 'none', '(none)'),
+        ):
+            baseline.write_text(self.run_cli(*before, '--format', 'json').stdout, encoding='utf-8')
+            result = self.run_cli(*after, '--baseline', str(baseline), '--compare-membership', '--fail-on-drift')
+            self.assertEqual(result.returncode, 1, result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertIn('added=' + added, lines)
+            self.assertIn('removed=' + removed, lines)
+            self.assertIn('common=alpha', lines)
+
     def test_membership_distinguishes_failed_inspections_from_removals(self):
         baseline = self.root / 'before.json'
         baseline.write_text(self.run_cli('retired=' + str(self.root), '--format', 'json').stdout, encoding='utf-8')
