@@ -165,6 +165,8 @@ def main(argv=None):
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
+            if "state" in changed:
+                rows[-1]["state_change"] = {"before": prior["state"], "after": row["state"]}
             if "free_slots" in changed and prior["free_slots"] and row["free_slots"]:
                 rows[-1]["free_slot_changes"] = {
                     family: {"before": prior["free_slots"][family], "after": row["free_slots"][family]}
@@ -190,6 +192,7 @@ def main(argv=None):
             below = [f"{family}:{free}" for family, free in r["free_slots"].items() if free < a.min_free_slots]
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
                   "gate=" + (",".join(r["reasons"]) or "pass"),
+                  *([f"state={r['state_change']['before']}->{r['state']}"] if "state_change" in r else []),
                   *(f"{family}={counts['before']}->{counts['after']}"
                     for family, counts in r.get("free_slot_changes", {}).items()),
                   *(["below_minimum=" + ",".join(below)] if below else []),
