@@ -14,6 +14,7 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Fleet preflight names every recovery family below the requested minimum in the table, even without a capacity change.
 - Fleet preflight reports the previous and current free counts for each changed recovery slot family when comparing saved inspections.
 
 - Fleet preflight can replay a complete JSONL capture as its comparison baseline. JSON baselines with a recorded target count are checked for missing rows before membership drift is calculated.
