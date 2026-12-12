@@ -165,6 +165,11 @@ def main(argv=None):
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
+            if "free_slots" in changed and prior["free_slots"] and row["free_slots"]:
+                rows[-1]["free_slot_changes"] = {
+                    family: {"before": prior["free_slots"][family], "after": row["free_slots"][family]}
+                    for family in SLOTS if prior["free_slots"][family] != row["free_slots"][family]
+                }
             if profile:
                 rows[-1].update(expected_profile=profile, expected_state=PROFILES[profile][name])
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
@@ -184,6 +189,8 @@ def main(argv=None):
         for r in rows:
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
                   "gate=" + (",".join(r["reasons"]) or "pass"),
+                  *(f"{family}={counts['before']}->{counts['after']}"
+                    for family, counts in r.get("free_slot_changes", {}).items()),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
         if "inspection_requirements" in summary:

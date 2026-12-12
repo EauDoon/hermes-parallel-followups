@@ -10,6 +10,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Fleet preflight reports the previous and current free counts for each changed recovery slot family when comparing saved inspections.
+
 - Fleet preflight can replay a complete JSONL capture as its comparison baseline. JSON baselines with a recorded target count are checked for missing rows before membership drift is calculated.
 
 - Fleet preflight can check different expected profiles for named checkouts in one report. Saved reports also identify uniform expected profiles and the pin and recovery-capacity requirements used for the decision.
