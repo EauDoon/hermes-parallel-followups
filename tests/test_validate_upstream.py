@@ -34,14 +34,15 @@ class ValidateUpstreamTests(unittest.TestCase):
         names = list(validate_upstream.SOURCES)
         payloads = {name: b"synthetic " + name.encode() for name in names}
         hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in payloads.items()}
-        urls = {"https://api.github.com/repos/NousResearch/hermes-agent/contents/" + path + "?ref=" + PIN
+        urls = {"https://raw.githubusercontent.com/NousResearch/hermes-agent/" + PIN + "/" + path
                 for path in validate_upstream.SOURCES.values()}
         def limited(value=None):
-            return HTTPError("https://api.github.com/", 429, "rate limited", {"Retry-After": value} if value is not None else {}, None)
+            return HTTPError("https://raw.githubusercontent.com/", 429, "rate limited", {"Retry-After": value} if value is not None else {}, None)
         cases = (
             ("success-after-rate-limit", [limited("7"), *(io.BytesIO(payloads[name]) for name in names)], [7], None),
             ("bounded-rate-limit", [limited("999"), limited(), limited()], [10, 10], HTTPError),
-            ("permanent-http-error", [HTTPError("https://api.github.com/", 404, "not found", {}, None)], [], HTTPError),
+            ("forbidden", [HTTPError("https://raw.githubusercontent.com/", 403, "forbidden", {}, None)], [], HTTPError),
+            ("permanent-http-error", [HTTPError("https://raw.githubusercontent.com/", 404, "not found", {}, None)], [], HTTPError),
             ("wrong-hash", [io.BytesIO(b"different source")], [], SystemExit),
             ("wrong-hash-after-a-good-file", [io.BytesIO(payloads[names[0]]), io.BytesIO(b"different source")], [], SystemExit),
             ("oversize", [io.BytesIO(b"x" * 5_000_001)], [], SystemExit),
@@ -76,7 +77,7 @@ class ValidateUpstreamTests(unittest.TestCase):
                 for call in download.call_args_list:
                     request = call.args[0]
                     self.assertIn(request.full_url, urls)
-                    self.assertEqual(request.get_header("Accept"), "application/vnd.github.raw+json")
+                    self.assertEqual(request.get_header("Accept"), "text/plain")
                     self.assertIsNone(request.get_header("Authorization"))
                     self.assertEqual(call.kwargs["timeout"], 20)
 
