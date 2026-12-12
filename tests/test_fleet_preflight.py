@@ -114,6 +114,31 @@ class FleetTests(unittest.TestCase):
                 self.assertEqual((refused.returncode, refused.stdout), (2, ''))
                 self.assertIn('cannot read a valid fleet baseline', refused.stderr)
 
+    def test_state_transition_survives_capture_and_clears_after_rotation(self):
+        capture = self.root / 'capture.jsonl'
+        capture.write_text(self.run_cli('--format', 'jsonl').stdout, encoding='utf-8')
+        args = ('--baseline', str(capture), '--fail-on-drift')
+        router = self.root / 'gateway/run.py'
+        original = router.read_bytes()
+        router.unlink()
+        failed = self.run_cli(*args, '--format', 'json')
+        self.assertEqual(failed.returncode, 1)
+        first, second = json.loads(failed.stdout)['targets']
+        self.assertNotIn('state_change', first)
+        self.assertEqual(second['state_change'], {'before': 'UNPATCHED', 'after': 'UNAVAILABLE'})
+        self.assertNotIn('free_slot_changes', second)
+        self.assertIn('state=UNPATCHED->UNAVAILABLE', self.run_cli(*args).stdout)
+        capture.write_text(failed.stdout, encoding='utf-8')
+        router.write_bytes(original)
+        recovered = self.run_cli(*args, '--format', 'jsonl')
+        self.assertEqual(recovered.returncode, 1)
+        row = json.loads(recovered.stdout.splitlines()[1])['target']
+        self.assertEqual(row['state_change'], {'before': 'UNAVAILABLE', 'after': 'UNPATCHED'})
+        capture.write_text(recovered.stdout, encoding='utf-8')
+        stable = self.run_cli(*args, '--format', 'json')
+        self.assertEqual(stable.returncode, 0)
+        self.assertNotIn('state_change', stable.stdout)
+
     def test_capacity_deltas_survive_transfer_and_reset_on_rotation(self):
         args = ('--patch', 'debounce')
         capture = self.root / 'before.jsonl'

@@ -14,6 +14,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Offline fleet comparisons show the earlier and current inspection states together, including outages and recoveries.
+
 - Fleet preflight names every recovery family below the requested minimum in the table, even without a capacity change.
 - Fleet preflight reports the previous and current free counts for each changed recovery slot family when comparing saved inspections.
 
