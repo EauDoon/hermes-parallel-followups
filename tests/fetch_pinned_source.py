@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Download the pinned public Hermes source files and verify them before use.
 
-Each file in validate_upstream.SOURCES is fetched from the public GitHub
-contents API at validate_upstream.PIN, without credentials. Every file must
+Use the public raw file URLs at validate_upstream.PIN to avoid sharing the
+anonymous GitHub Contents API quota with other jobs. Every file must
 match its recorded sha256 before anything is written, so nothing unverified
 reaches disk or is executed. Only HTTP 429 is retried.
 
@@ -26,7 +26,7 @@ import urllib.request
 import validate_upstream
 
 
-URL = "https://api.github.com/repos/NousResearch/hermes-agent/contents/{path}?ref={pin}"
+URL = "https://raw.githubusercontent.com/NousResearch/hermes-agent/{pin}/{path}"
 MAX_BYTES = 5_000_000
 ATTEMPTS = 3
 VALIDATOR = Path(__file__).resolve().with_name("validate_upstream.py")
@@ -37,7 +37,7 @@ def download(name):
     url = URL.format(path=validate_upstream.SOURCES[name], pin=validate_upstream.PIN)
     # No Authorization header: the pinned-source job executes the verified
     # code, so it must not hold a token.
-    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github.raw+json"})
+    request = urllib.request.Request(url, headers={"Accept": "text/plain"})
     for attempt in range(ATTEMPTS):
         try:
             with urllib.request.urlopen(request, timeout=20) as response:

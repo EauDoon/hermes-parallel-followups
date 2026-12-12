@@ -4,11 +4,17 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ## [Unreleased]
 
+### Fixed
+
+- Download the pinned public fixture from GitHub raw content so shared Contents API rate limits no longer interrupt local and CI validation.
+
 ### Security
 
 - The pinned-source fetcher refuses conflicting or non-regular destinations and symlink output directories instead of overwriting or following them. Identical files are reused; missing files are created exclusively after all destination checks.
 
 ### Added
+
+- Fleet preflight reports the previous and current free counts for each changed recovery slot family when comparing saved inspections.
 
 - Fleet preflight can replay a complete JSONL capture as its comparison baseline. JSON baselines with a recorded target count are checked for missing rows before membership drift is calculated.
 
