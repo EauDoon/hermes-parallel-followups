@@ -6,6 +6,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Fixed
 
+- Display empty membership groups as `(none)` so adding or removing a checkout named `none` is unambiguous.
+
 - Download the pinned public fixture from GitHub raw content so shared Contents API rate limits no longer interrupt local and CI validation.
 
 ### Security

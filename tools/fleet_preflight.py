@@ -202,7 +202,7 @@ def main(argv=None):
             print(f"require_pinned={a.require_pinned} min_free_slots={a.min_free_slots}")
         if membership is not None:
             for group in ("added", "removed", "common"):
-                print(f"{group}=" + (",".join(membership[group]) or "none"))
+                print(f"{group}=" + (",".join(membership[group]) or "(none)"))
             print("membership_gate=" + ("baseline-drift" if membership["drift_gate_failed"] else "pass"))
     return int(bool(summary["blocked"] or (membership and membership["drift_gate_failed"])))
 
