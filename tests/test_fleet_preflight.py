@@ -145,6 +145,26 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(row['state'], 'UNAVAILABLE')
         self.assertNotIn('free_slot_changes', row)
 
+    def test_table_names_only_below_minimum_families_even_without_drift(self):
+        args = ('--patch', 'debounce', '--min-free-slots', '8')
+        prefix = 'base.py.bak-pre-debouncefifo'
+        self.base.with_name(prefix).write_bytes(b'old')
+        baseline = self.root / 'before.jsonl'
+        baseline.write_text(self.run_cli(*args, '--format', 'jsonl').stdout, encoding='utf-8')
+        same = self.run_cli(*args, '--baseline', str(baseline))
+        self.assertEqual(same.returncode, 1)
+        self.assertIn('changes=none', same.stdout)
+        self.assertIn('below_minimum=backup_slots:7', same.stdout)
+        self.assertNotIn('below_minimum', self.run_cli('--patch', 'debounce', '--min-free-slots', '7').stdout)
+        self.base.with_name(prefix + '.upgrade').write_bytes(b'new')
+        changed = self.run_cli(*args, '--baseline', str(baseline))
+        self.assertIn('upgrade_slots=8->7', changed.stdout)
+        self.assertIn('below_minimum=backup_slots:7,upgrade_slots:7', changed.stdout)
+        self.assertNotIn('reverse_slots', changed.stdout)
+        self.assertNotIn(str(self.root), changed.stdout)
+        self.base.unlink()
+        self.assertNotIn('below_minimum', self.run_cli(*args).stdout)
+
     def test_unavailable_baseline_requires_explicit_null_digest(self):
         self.base.unlink()
         baseline = self.root / 'unavailable.json'

@@ -187,10 +187,12 @@ def main(argv=None):
         print(json.dumps({"format": FORMAT, "summary": summary}))
     else:
         for r in rows:
+            below = [f"{family}:{free}" for family, free in r["free_slots"].items() if free < a.min_free_slots]
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),
                   "gate=" + (",".join(r["reasons"]) or "pass"),
                   *(f"{family}={counts['before']}->{counts['after']}"
                     for family, counts in r.get("free_slot_changes", {}).items()),
+                  *(["below_minimum=" + ",".join(below)] if below else []),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
         if "inspection_requirements" in summary:
