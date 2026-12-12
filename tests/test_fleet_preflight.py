@@ -114,6 +114,37 @@ class FleetTests(unittest.TestCase):
                 self.assertEqual((refused.returncode, refused.stdout), (2, ''))
                 self.assertIn('cannot read a valid fleet baseline', refused.stderr)
 
+    def test_capacity_deltas_survive_transfer_and_reset_on_rotation(self):
+        args = ('--patch', 'debounce')
+        capture = self.root / 'before.jsonl'
+        prefix = 'base.py.bak-pre-debouncefifo'
+        backup = self.base.with_name(prefix)
+        backup.write_bytes(b'old')
+        capture.write_text(self.run_cli(*args, '--format', 'jsonl').stdout, encoding='utf-8')
+        backup.unlink()
+        self.base.with_name(prefix + '.upgrade').write_bytes(b'new')
+        compare = (*args, '--baseline', str(capture), '--fail-on-drift')
+        result = self.run_cli(*compare, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row, = json.loads(result.stdout)['targets']
+        self.assertEqual(row['changed'], ['free_slots'])
+        self.assertEqual(row['free_slot_changes'], {'backup_slots': {'before': 7, 'after': 8},
+                                                     'upgrade_slots': {'before': 8, 'after': 7}})
+        table = self.run_cli(*compare)
+        self.assertIn('backup_slots=7->8 upgrade_slots=8->7', table.stdout)
+        self.assertNotIn('reverse_slots=', table.stdout)
+        self.assertNotIn(str(self.root), table.stdout)
+        capture.write_text(result.stdout, encoding='utf-8')
+        replay = self.run_cli(*compare, '--format', 'jsonl')
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertNotIn('free_slot_changes', json.loads(replay.stdout.splitlines()[0])['target'])
+        self.base.unlink()
+        unavailable = self.run_cli(*compare, '--format', 'jsonl')
+        self.assertEqual(unavailable.returncode, 1, unavailable.stderr)
+        row = json.loads(unavailable.stdout.splitlines()[0])['target']
+        self.assertEqual(row['state'], 'UNAVAILABLE')
+        self.assertNotIn('free_slot_changes', row)
+
     def test_unavailable_baseline_requires_explicit_null_digest(self):
         self.base.unlink()
         baseline = self.root / 'unavailable.json'
