@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Offline fleet comparisons now show both file digests when the target changes, even if the patch state stays the same.
+
 - Offline fleet comparisons show the earlier and current inspection states together, including outages and recoveries.
 
 - Fleet preflight names every recovery family below the requested minimum in the table, even without a capacity change.
