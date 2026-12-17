@@ -99,6 +99,19 @@ python3 tools/fleet_preflight.py canary=/copies/canary control=/copies/control -
 
 Each target reports its expected profile and state for both uniform and mixed fleets. A report with a pin or recovery-capacity requirement also records the applied threshold in its summary. Pass a saved `--format json` or `--format jsonl` capture to `--baseline` to compare checkout state. Keep the final summary line when saving JSONL. The reader checks each saved report’s declared target count before comparing fleet membership. A changed inspection state shows both ends of the transition, for example `state=UNAVAILABLE->UNPATCHED`. JSON and JSONL include `state_change` with `before` and `after` only when the same label and patch had different states. When both inspections report capacity, the table shows each changed family as `backup_slots=8->7` or similar. JSON and JSONL expose these counts as `free_slot_changes` with `before` and `after` for each changed family. Missing inspections have no numeric delta. A failed profile or capacity check exits 1. For a capacity failure, `below_minimum=backup_slots:7,upgrade_slots:7` lists only the families below the threshold and their current free counts. This also works without a baseline or when counts have stayed the same. Use `--fail-on-drift` to make a change alone exit 1. Invalid captures exit 2. To require an explicit profile for every checkout, omit the default and repeat `--expect-site` for every label.
 
+To repeat the same checks on fresh copies, save the original requirements with the inspection and add `--reuse-requirements` on the next run.
+
+```sh
+python3 tools/fleet_preflight.py control=/copies/control canary=/copies/canary \
+  --expect base --expect-site canary=fifo --min-free-slots 7 --format json > fleet.json
+python3 tools/fleet_preflight.py control=/fresh/control canary=/fresh/canary \
+  --baseline fleet.json --reuse-requirements
+```
+
+This rechecks each saved profile, the source pin if requested and the minimum free slots against the current files. A persistent mismatch still exits 1 even when no files have changed. Plain `--baseline` only compares observations. Add `--fail-on-drift` separately if any change should fail.
+
+Use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the requirements or compare membership, omit `--reuse-requirements` and supply the new checks explicitly.
+
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
 
 When checkout labels have changed, add `--compare-membership` to the baseline comparison. The table lists added, removed and common labels. An empty group displays `(none)`. A checkout named `none` appears as `none`. The JSON and JSONL summaries use an empty list for an empty group.
