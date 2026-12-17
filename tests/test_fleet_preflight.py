@@ -132,7 +132,8 @@ class FleetTests(unittest.TestCase):
         self.assertIn('require_pinned=True min_free_slots=0', pinned.stdout)
 
         path.write_text(self.run_cli(*patch, '--format', 'jsonl', '--expect', 'base').stdout, encoding='utf-8')
-        self.base.write_bytes(self.base.read_bytes() + b'\n')
+        source = self.base.read_bytes()
+        self.base.write_bytes(source + (b'\r\n' if b'\r\n' in source else b'\n'))
         self.assertEqual(self.run_cli(*args).returncode, 0)
         drift = self.run_cli(*args, '--fail-on-drift', '--format', 'jsonl')
         self.assertEqual(drift.returncode, 1)
