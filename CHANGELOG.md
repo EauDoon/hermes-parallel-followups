@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Fleet preflight can reapply saved per-checkout profiles, source pin and recovery slot requirements to fresh offline copies with `--baseline FILE --reuse-requirements`.
+
 - Offline fleet comparisons now show both file digests when the target changes, even if the patch state stays the same.
 
 - Offline fleet comparisons show the earlier and current inspection states together, including outages and recoveries.
