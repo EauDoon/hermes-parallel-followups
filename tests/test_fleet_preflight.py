@@ -1,3 +1,4 @@
+import hashlib
 import json
 import shutil
 from pathlib import Path
@@ -127,6 +128,7 @@ class FleetTests(unittest.TestCase):
         self.assertNotIn('state_change', first)
         self.assertEqual(second['state_change'], {'before': 'UNPATCHED', 'after': 'UNAVAILABLE'})
         self.assertNotIn('free_slot_changes', second)
+        self.assertNotIn('sha256_change', second)
         self.assertIn('state=UNPATCHED->UNAVAILABLE', self.run_cli(*args).stdout)
         capture.write_text(failed.stdout, encoding='utf-8')
         router.write_bytes(original)
@@ -134,10 +136,35 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(recovered.returncode, 1)
         row = json.loads(recovered.stdout.splitlines()[1])['target']
         self.assertEqual(row['state_change'], {'before': 'UNAVAILABLE', 'after': 'UNPATCHED'})
+        self.assertNotIn('sha256_change', row)
         capture.write_text(recovered.stdout, encoding='utf-8')
         stable = self.run_cli(*args, '--format', 'json')
         self.assertEqual(stable.returncode, 0)
         self.assertNotIn('state_change', stable.stdout)
+
+    def test_file_change_is_explainable_even_when_the_state_is_unchanged(self):
+        args = ('--patch', 'debounce')
+        capture = self.root / 'capture.jsonl'
+        before = hashlib.sha256(self.base.read_bytes()).hexdigest()
+        capture.write_text(self.run_cli(*args, '--format', 'jsonl').stdout, encoding='utf-8')
+        self.base.write_text(self.base.read_text(encoding='utf-8') + '\n', encoding='utf-8')
+        after = hashlib.sha256(self.base.read_bytes()).hexdigest()
+        compare = (*args, '--baseline', str(capture), '--fail-on-drift')
+        result = self.run_cli(*compare, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row, = json.loads(result.stdout)['targets']
+        self.assertEqual(row['changed'], ['sha256'])
+        self.assertEqual(row['sha256_change'], {'before': before, 'after': after})
+        self.assertNotIn('state_change', row)
+        table = self.run_cli(*compare)
+        self.assertIn(f'sha256={before}->{after}', table.stdout)
+        self.assertNotIn(str(self.root), table.stdout)
+        lines = self.run_cli(*compare, '--format', 'jsonl').stdout
+        self.assertEqual(json.loads(lines.splitlines()[0])['target'], row)
+        capture.write_text(lines, encoding='utf-8')
+        rotated = self.run_cli(*compare, '--format', 'json')
+        self.assertEqual(rotated.returncode, 0, rotated.stderr)
+        self.assertNotIn('sha256_change', rotated.stdout)
 
     def test_capacity_deltas_survive_transfer_and_reset_on_rotation(self):
         args = ('--patch', 'debounce')
