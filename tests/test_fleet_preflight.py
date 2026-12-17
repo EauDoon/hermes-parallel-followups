@@ -147,7 +147,7 @@ class FleetTests(unittest.TestCase):
         capture = self.root / 'capture.jsonl'
         before = hashlib.sha256(self.base.read_bytes()).hexdigest()
         capture.write_text(self.run_cli(*args, '--format', 'jsonl').stdout, encoding='utf-8')
-        self.base.write_bytes(self.base.read_bytes() + b'\n')
+        self.base.write_text(self.base.read_text(encoding='utf-8') + '\n', encoding='utf-8')
         after = hashlib.sha256(self.base.read_bytes()).hexdigest()
         compare = (*args, '--baseline', str(capture), '--fail-on-drift')
         result = self.run_cli(*compare, '--format', 'json')
