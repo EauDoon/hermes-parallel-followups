@@ -35,7 +35,7 @@ def summarize(report):
             "sha256": digest if complete else None, "free_slots": slots if complete else {}}
 
 
-def jsonl_targets(data):
+def jsonl_report(data):
     lines = data.splitlines()
     # A complete export contains one line per target and a final summary.
     if not 2 <= len(lines) <= 49:
@@ -49,8 +49,7 @@ def jsonl_targets(data):
     footer = json.loads(lines[-1])
     if not isinstance(footer, dict) or footer.get("format") != FORMAT or set(footer) != {"format", "summary"}:
         raise ValueError("missing fleet JSONL summary")
-    check_target_count(footer["summary"], len(targets))
-    return targets
+    return {"format": FORMAT, "targets": targets, "summary": footer["summary"]}
 
 
 def check_target_count(summary, count):
@@ -66,13 +65,12 @@ def read_baseline(path):
     try:
         report = json.loads(data)
     except json.JSONDecodeError:
-        targets = jsonl_targets(data)
-    else:
-        if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
-            raise ValueError("not a fleet report")
-        targets = report["targets"]
-        if "summary" in report:
-            check_target_count(report["summary"], len(targets))
+        report = jsonl_report(data)
+    if not isinstance(report, dict) or report.get("format") != FORMAT or not isinstance(report.get("targets"), list):
+        raise ValueError("not a fleet report")
+    targets = report["targets"]
+    if "summary" in report:
+        check_target_count(report["summary"], len(targets))
     rows = {}
     for row in targets:
         if not isinstance(row, dict) or not isinstance(row.get("label"), str) or row.get("patch") not in ("debounce", "router"):
@@ -90,7 +88,33 @@ def read_baseline(path):
         elif set(row["free_slots"]) != set(SLOTS) or not all(type(v) is int and 0 <= v <= 8 for v in row["free_slots"].values()):
             raise ValueError("invalid baseline slots")
         rows[key] = row
-    return rows
+    return rows, report.get("summary")
+
+
+def saved_requirements(rows, summary):
+    """Recover declared checks only. The current inspection supplies every verdict."""
+    if summary is None:
+        raise ValueError("a complete report with a summary is required")
+    profiles = {}
+    if any("expected_profile" in row or "expected_state" in row for row in rows.values()):
+        for (label, patch), row in rows.items():
+            profile = row.get("expected_profile")
+            if (not isinstance(profile, str) or profile not in PROFILES
+                    or row.get("expected_state") != PROFILES[profile][patch]):
+                raise ValueError(f"missing or inconsistent profile for {label}/{patch}")
+            if profiles.setdefault(label, profile) != profile:
+                raise ValueError(f"conflicting profiles for {label}")
+    pinned, minimum = False, 0
+    if "inspection_requirements" in summary:
+        limits = summary["inspection_requirements"]
+        if not isinstance(limits, dict) or set(limits) != {"require_pinned", "min_free_slots"}:
+            raise ValueError("incomplete inspection requirements")
+        pinned, minimum = limits["require_pinned"], limits["min_free_slots"]
+        if type(pinned) is not bool or type(minimum) is not int or minimum not in range(9):
+            raise ValueError("invalid pin or free slot requirement")
+    if not (profiles or pinned or minimum):
+        raise ValueError("the baseline records no inspection requirements")
+    return profiles, pinned, minimum
 
 
 def main(argv=None):
@@ -101,8 +125,10 @@ def main(argv=None):
     p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
                    help="set one checkout's expected profile (base, fifo, parallel); repeat for a mixed fleet")
     p.add_argument("--require-pinned", action="store_true")
-    p.add_argument("--min-free-slots", type=int, choices=range(9), default=0)
+    p.add_argument("--min-free-slots", type=int, choices=range(9))
     p.add_argument("--baseline", type=Path, help="previous JSON or JSONL report, same labels and selection")
+    p.add_argument("--reuse-requirements", action="store_true",
+                   help="reapply the profiles, pin and free slot requirements saved in --baseline")
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
     p.add_argument("--fail-on-drift", action="store_true")
@@ -113,6 +139,13 @@ def main(argv=None):
         p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
     if a.compare_membership and not a.baseline:
         p.error("--compare-membership requires --baseline")
+    if a.reuse_requirements:
+        if not a.baseline:
+            p.error("--reuse-requirements requires --baseline")
+        if a.compare_membership or a.expect or a.expect_site or a.require_pinned or a.min_free_slots is not None:
+            p.error("--reuse-requirements cannot be combined with --compare-membership or explicit requirements")
+    if a.min_free_slots is None:
+        a.min_free_slots = 0
     sites = {}
     for spec in a.checkouts:
         label, eq, path = spec.partition("=")
@@ -128,7 +161,7 @@ def main(argv=None):
     if site_profiles and not a.expect and sites.keys() != site_profiles.keys():
         p.error("specify --expect-site for every checkout or use --expect as the default")
     try:
-        baseline = read_baseline(a.baseline) if a.baseline else None
+        baseline, summary = read_baseline(a.baseline) if a.baseline else (None, None)
     except (OSError, ValueError, TypeError, RecursionError):
         p.error("cannot read a valid fleet baseline")
     selected = [t for t in TARGETS if a.patch in ("both", t[0])]
@@ -145,6 +178,11 @@ def main(argv=None):
                           "drift_gate_failed": bool(a.fail_on_drift and (added or removed))}
         elif set(baseline) != {(label, t[0]) for label in sites for t in selected}:
             p.error("baseline labels and patch selection must match exactly")
+        if a.reuse_requirements:
+            try:
+                site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
+            except ValueError as error:
+                p.error(f"cannot reuse baseline requirements: {error}")
     rows = []
     for label, root in sorted(sites.items()):
         for target in selected:

@@ -89,6 +89,89 @@ class FleetTests(unittest.TestCase):
                 invalid = self.run_cli(*sites, *args)
                 self.assertEqual((invalid.returncode, invalid.stdout), (2, ''))
 
+    def test_reuse_checks_current_files_against_saved_mixed_profiles_and_capacity(self):
+        canary = self.root / 'canary'
+        shutil.copytree(self.root / 'gateway', canary / 'gateway')
+        target = canary / 'gateway/platforms/base.py'
+        subprocess.run([sys.executable, str(DEBOUNCE), str(target)], check=True, capture_output=True)
+        args = ('canary=' + str(canary), '--format', 'json')
+        checks = ('--expect', 'base', '--expect-site', 'canary=fifo', '--min-free-slots', '7')
+        saved = self.run_cli(*args, *checks)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        path = self.root / 'fleet.json'
+        path.write_text(saved.stdout, encoding='utf-8')
+        compare = (*args, '--baseline', str(path))
+        passed = self.run_cli(*compare, '--reuse-requirements')
+        self.assertEqual((passed.returncode, passed.stdout), (0, saved.stdout))
+
+        target.write_bytes(self.base.read_bytes())
+        for suffix in ('', '.2'):
+            self.base.with_name('base.py.bak-pre-debouncefifo' + suffix).write_bytes(b'previous')
+        self.assertEqual(self.run_cli(*compare).returncode, 0)
+        result = self.run_cli(*compare, '--reuse-requirements')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, self.run_cli(*compare, *checks).stdout)
+        rows = json.loads(result.stdout)['targets']
+        self.assertEqual([(r['label'], r['patch'], r['reasons']) for r in rows if r['reasons']],
+                         [('alpha', 'debounce', ['recovery-capacity']),
+                          ('canary', 'debounce', ['profile-mismatch'])])
+        # Rotating a failed capture leaves both requirements active even with no new drift.
+        path.write_text(result.stdout, encoding='utf-8')
+        repeated = self.run_cli(*compare, '--reuse-requirements')
+        self.assertEqual(repeated.returncode, 1)
+        self.assertEqual(json.loads(repeated.stdout)['summary']['changed'], 0)
+
+    def test_reuse_jsonl_single_patch_pin_and_independent_drift_gate(self):
+        path = self.root / 'before.jsonl'
+        patch = ('--patch', 'debounce')
+        args = (*patch, '--baseline', str(path), '--reuse-requirements')
+        path.write_text(self.run_cli(*patch, '--format', 'jsonl', '--require-pinned').stdout, encoding='utf-8')
+        pinned = self.run_cli(*args)
+        self.assertEqual(pinned.returncode, 1)
+        self.assertIn('gate=source-not-pinned', pinned.stdout)
+        self.assertIn('require_pinned=True min_free_slots=0', pinned.stdout)
+
+        path.write_text(self.run_cli(*patch, '--format', 'jsonl', '--expect', 'base').stdout, encoding='utf-8')
+        source = self.base.read_bytes()
+        self.base.write_bytes(source + (b'\r\n' if b'\r\n' in source else b'\n'))
+        self.assertEqual(self.run_cli(*args).returncode, 0)
+        drift = self.run_cli(*args, '--fail-on-drift', '--format', 'jsonl')
+        self.assertEqual(drift.returncode, 1)
+        row = json.loads(drift.stdout.splitlines()[0])['target']
+        self.assertEqual((row['expected_profile'], row['reasons']), ('base', ['baseline-drift']))
+
+    def test_reuse_refuses_ambiguous_or_incomplete_requirements(self):
+        path = self.root / 'saved.json'
+        args = ('--baseline', str(path), '--reuse-requirements')
+        original = self.run_cli('--expect', 'base', '--min-free-slots', '8', '--format', 'json').stdout
+        path.write_text(original, encoding='utf-8')
+        for extra in (('--expect', 'fifo'), ('--expect-site', 'alpha=base'), ('--require-pinned',),
+                      ('--min-free-slots', '0'), ('--compare-membership',), ('--patch', 'router'),
+                      ('extra=' + str(self.root),)):
+            with self.subTest(extra=extra):
+                result = self.run_cli(*args, *extra)
+                self.assertEqual((result.returncode, result.stdout), (2, ''))
+        self.assertEqual(self.run_cli('--reuse-requirements').returncode, 2)
+        invalid = [
+            lambda r: r.pop('summary'),
+            lambda r: r['targets'][1].pop('expected_profile'),
+            lambda r: r['targets'][1].update(expected_profile='fifo'),  # Same router state, different profile.
+            lambda r: r['targets'][0].update(expected_state='CURRENT'),
+            lambda r: r['summary'].update(inspection_requirements={}),
+            lambda r: r['summary']['inspection_requirements'].update(require_pinned=1),
+            lambda r: r['summary']['inspection_requirements'].update(min_free_slots=True),
+            lambda r: r['summary']['inspection_requirements'].update(min_free_slots=9),
+        ]
+        for change in invalid:
+            report = json.loads(original)
+            change(report)
+            path.write_text(json.dumps(report), encoding='utf-8')
+            result = self.run_cli(*args)
+            self.assertEqual((result.returncode, result.stdout), (2, ''))
+            self.assertIn('cannot reuse baseline requirements', result.stderr)
+        path.write_text(self.run_cli('--format', 'json').stdout, encoding='utf-8')
+        self.assertIn('no inspection requirements', self.run_cli(*args).stderr)
+
     def test_jsonl_capture_replays_as_a_complete_baseline(self):
         path = self.root / 'baseline.jsonl'
         captured = self.run_cli('--format', 'jsonl', '--expect', 'base')
