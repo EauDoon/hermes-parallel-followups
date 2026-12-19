@@ -120,8 +120,8 @@ def saved_requirements(rows, summary):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
-    p.add_argument("--current-report", type=Path,
-                   help="compare a saved JSON or JSONL inspection against --baseline without any checkouts")
+    p.add_argument("--current-report", type=Path, action="append",
+                   help="compare saved JSON or JSONL inspections against --baseline; repeat for disjoint sites")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
     p.add_argument("--expect", choices=PROFILES)
     p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
@@ -166,14 +166,22 @@ def main(argv=None):
     selected = [t for t in TARGETS if a.patch in ("both", t[0])]
     captured = None
     if a.current_report is not None:
-        try:
-            captured, footer = read_baseline(a.current_report)
-        except (OSError, ValueError, TypeError, RecursionError):
-            p.error("cannot read a valid current fleet report")
-        sites = dict.fromkeys(label for label, _ in captured)
-        expected = {(label, target[0]) for label in sites for target in selected}
-        if footer is None or not 1 <= len(sites) <= 24 or captured.keys() != expected:
-            p.error("current report must be complete and match the requested patch selection")
+        if len(a.current_report) > 24:
+            p.error("use at most 24 current reports")
+        captured = {}
+        for path in a.current_report:
+            try:
+                part, footer = read_baseline(path)
+            except (OSError, ValueError, TypeError, RecursionError):
+                p.error("cannot read a valid current fleet report")
+            labels = {label for label, _ in part}
+            expected = {(label, target[0]) for label in labels for target in selected}
+            if footer is None or not labels or part.keys() != expected:
+                p.error("current report must be complete and match the requested patch selection")
+            if labels & sites.keys() or len(sites) + len(labels) > 24:
+                p.error("current reports must cover at most 24 sites with no repeated labels")
+            sites.update(dict.fromkeys(labels))
+            captured.update(part)
     site_profiles = {}
     for spec in a.expect_site:
         label, _, profile = spec.partition("=")
