@@ -16,6 +16,9 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Carry saved site profiles and shared inspection requirements into an assembled report with `--reuse-requirements`.
+- Compare a renamed checkout against its original state and profile with `--rename-site OLD=NEW`.
+
 - Inspect up to four offline fleet targets at once with `--jobs`. The default remains one.
 
 - Build a first fleet baseline from separate JSON or JSONL captures with `--assemble`, even after the original checkouts are gone.
