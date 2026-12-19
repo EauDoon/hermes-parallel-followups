@@ -228,6 +228,57 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(run('--assemble', beta).returncode, 2)
         self.assertEqual(run(*reports).returncode, 2)
 
+    def test_join_single_patch_captures_matches_the_original_fleet(self):
+        prior = json.loads(self.run_cli('--expect', 'base', '--format', 'json').stdout)
+        first, second = self.root / 'debounce.json', self.root / 'router.jsonl'
+        left, right = prior['targets']
+        first.write_text(json.dumps({**prior, 'targets': [left], 'summary': {'targets': 1}}), encoding='utf-8')
+        def save(row):
+            second.write_text(''.join(json.dumps({'format': prior['format'], key: value}) + '\n'
+                                      for key, value in [('target', row), ('summary', {'targets': 1})]),
+                              encoding='utf-8')
+        save(right)
+        cli = [sys.executable, str(ROOT / 'tools/fleet_preflight.py'), '--assemble', '--reuse-requirements',
+               '--current-report', str(first), '--current-report', str(second), '--format', 'json']
+        def run(*args):
+            return subprocess.run([*cli, *args], text=True, capture_output=True)
+        joined = run('--join-patches')
+        self.assertEqual(joined.returncode, 0, joined.stderr)
+        result = json.loads(joined.stdout)
+        self.assertEqual(result['summary'].pop('inspection_source'), 'saved-report')
+        self.assertEqual(result, prior)
+        self.assertEqual(run().returncode, 2)
+        for invalid in (left, {**right, 'label': 'missing'}, {**right, 'expected_profile': 'fifo'}):
+            save(invalid)
+            refused = run('--join-patches')
+            self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+
+    def test_retry_blocked_rechecks_whole_sites_using_observations(self):
+        source = self.root / 'full.json'
+        args = ('beta=' + str(self.root), '--baseline', str(source), '--reuse-requirements', '--retry-blocked')
+        prior = json.loads(self.run_cli(args[0], '--min-free-slots', '8', '--format', 'json').stdout)
+        prior['targets'][0]['reasons'] = ['baseline-drift']
+        source.write_text(json.dumps(prior), encoding='utf-8')
+        self.assertEqual(self.run_cli(*args).returncode, 2)
+        prior['targets'][2]['free_slots']['backup_slots'] = 7
+        source.write_text(json.dumps(prior), encoding='utf-8')
+        result = self.run_cli(*args, '--jobs', '2', '--format', 'json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['summary']['retried_sites'], ['beta'])
+        self.assertEqual(report['summary']['omitted_targets'], 2)
+        self.assertEqual([t['label'] for t in report['targets']], ['beta', 'beta'])
+        self.assertEqual(report['targets'][0]['free_slot_changes']['backup_slots'], {'before': 7, 'after': 8})
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'copy')
+        blocked = self.run_cli(*args)
+        self.assertEqual(blocked.returncode, 1)
+        self.assertIn('retried_sites=beta', blocked.stdout)
+        self.assertIn('recovery-capacity', blocked.stdout)
+        for extra in (('--baseline-subset',), ('--patch', 'router')):
+            self.assertEqual(self.run_cli(*args, *extra).returncode, 2)
+        self.assertEqual(self.run_cli(*args[1:]).returncode, 2)
+        self.assertEqual(json.loads(source.read_text(encoding='utf-8')), prior)
+
     def test_assemble_inherits_compatible_requirements_and_recomputes_results(self):
         cli = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
         def run(*args):
