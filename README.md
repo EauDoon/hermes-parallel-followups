@@ -91,6 +91,12 @@ To inspect up to 24 labeled checkouts without changing them:
 python3 tools/fleet_preflight.py staging=/path/to/hermes --expect fifo --format json
 ```
 
+For several local copies, add `--jobs 4` to inspect up to four targets at a time.
+The default is one. Each target keeps its own `--timeout` in seconds. Keep
+the copies stationary throughout the scan. Reports stay in label and patch
+order even if a later target finishes first. An unavailable target still
+appears in the report and fails the check. Omit `--jobs` for saved reports.
+
 During a staged rollout, check the canary and the unpatched control together:
 
 ```sh

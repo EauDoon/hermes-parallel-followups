@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Inspect up to four offline fleet targets at once with `--jobs`. The default remains one.
+
 - Build a first fleet baseline from separate JSON or JSONL captures with `--assemble`, even after the original checkouts are gone.
 
 - Combine saved inspections from separate sites by repeating `--current-report` in fleet preflight.

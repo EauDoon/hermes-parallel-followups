@@ -23,6 +23,30 @@ class FleetTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(ROOT/'tools/fleet_preflight.py'),
                                'alpha='+str(self.root), *args], capture_output=True, text=True)
 
+    def test_parallel_inspection_preserves_order_and_partial_failure_against_baseline(self):
+        saved = self.root / 'fleet.json'
+        beta = 'beta=' + str(self.root)
+        saved.write_text(self.run_cli(beta, '--format', 'json', '--expect', 'base').stdout, encoding='utf-8')
+        original = self.base.read_bytes()
+        args = ('beta=' + str(self.root / 'missing'), '--baseline', str(saved),
+                '--reuse-requirements', '--fail-on-drift', '--format', 'jsonl')
+        serial = self.run_cli(*args)
+        parallel = self.run_cli(*args, '--jobs', '4')
+        self.assertEqual((parallel.returncode, parallel.stdout), (1, serial.stdout), parallel.stderr)
+        records = list(map(json.loads, parallel.stdout.splitlines()))
+        self.assertEqual([(r['target']['label'], r['target']['patch']) for r in records[:-1]],
+                         [('alpha', 'debounce'), ('alpha', 'router'), ('beta', 'debounce'), ('beta', 'router')])
+        self.assertEqual(records[-1]['summary']['blocked'], 2)
+        self.assertEqual(records[-1]['summary']['changed'], 2)
+        self.assertEqual(self.run_cli('--jobs', '2', '--patch', 'router', '--expect', 'base').returncode, 0)
+        self.assertEqual(self.base.read_bytes(), original)
+        for jobs in ('0', '5', 'many'):
+            result = self.run_cli('--jobs', jobs)
+            self.assertEqual((result.returncode, result.stdout), (2, ''))
+        archived = subprocess.run([sys.executable, str(ROOT / 'tools/fleet_preflight.py'), '--assemble',
+                                   '--current-report', str(saved), '--jobs', '2'], capture_output=True, text=True)
+        self.assertEqual((archived.returncode, archived.stdout), (2, ''))
+
     def test_profiles_scope_capacity_pin_and_redaction(self):
         r = self.run_cli('--expect','base','--format','json','--min-free-slots','8')
         self.assertEqual(r.returncode,0,r.stderr+r.stdout)
