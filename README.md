@@ -128,6 +128,15 @@ The command recomputes differences and checks from the supplied options. It igno
 previous differences stored in the later file. Omit `--reuse-requirements` to supply new checks.
 Use checkout paths instead of `--current-report` for a fresh inspection.
 
+When operators send separate captures, repeat `--current-report` to check the combined fleet in one pass.
+
+```sh
+python3 tools/fleet_preflight.py --baseline fleet.json --current-report control.json --current-report canary.jsonl --reuse-requirements
+```
+
+Each file must contain complete results for the same patch selection. Use distinct site labels across
+files, up to 24 sites in total. A duplicate site or incomplete report exits 2 without a partial result.
+
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
 
 When checkout labels have changed, add `--compare-membership` to the baseline comparison. The table lists added, removed and common labels. An empty group displays `(none)`. A checkout named `none` appears as `none`. The JSON and JSONL summaries use an empty list for an empty group.

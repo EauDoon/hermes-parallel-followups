@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Combine saved inspections from separate sites by repeating `--current-report` in fleet preflight.
+
 - Compare two archived fleet inspections with `--baseline` and `--current-report` when the original checkouts are unavailable.
 
 - Retry selected labels and patches against a complete saved fleet with `--baseline-subset`. The summary counts omitted targets.
