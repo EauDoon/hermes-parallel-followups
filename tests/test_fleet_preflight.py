@@ -228,6 +228,60 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(run('--assemble', beta).returncode, 2)
         self.assertEqual(run(*reports).returncode, 2)
 
+    def test_assemble_inherits_compatible_requirements_and_recomputes_results(self):
+        cli = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
+        def run(*args):
+            return subprocess.run([*cli, *args], capture_output=True, text=True)
+
+        a, b = self.root / 'a.json', self.root / 'b.jsonl'
+        limits = ['--min-free-slots', '8']
+        record = json.loads(self.run_cli(*limits, '--format', 'json', '--expect', 'base').stdout)
+        record['targets'][0]['reasons'] = ['old-result']
+        a.write_text(json.dumps(record), encoding='utf-8')
+        b.write_text(run('beta=' + str(self.root), *limits, '--format', 'jsonl',
+                         '--expect', 'fifo').stdout, encoding='utf-8')
+        reports = ['--assemble', '--current-report', str(b), '--current-report', str(a), '--format', 'json']
+        expected = run(*reports, *limits, '--expect', 'base', '--expect-site', 'beta=fifo')
+        result = run(*reports, '--reuse-requirements')
+        self.assertEqual((result.returncode, result.stdout), (1, expected.stdout), result.stderr)
+        self.assertEqual(json.loads(result.stdout)['summary']['blocked'], 1)
+        for extra in (['--expect', 'base'], ['--min-free-slots', '8'], ['--require-pinned']):
+            bad = run(*reports, '--reuse-requirements', *extra)
+            self.assertEqual((bad.returncode, bad.stdout), (2, ''))
+        for checks in (['--min-free-slots', '7', '--expect', 'base'], [*limits, '--require-pinned', '--expect', 'base'],
+                       limits, []):
+            a.write_text(self.run_cli(*checks, '--format', 'json').stdout, encoding='utf-8')
+            bad = run(*reports, '--reuse-requirements')
+            self.assertEqual((bad.returncode, bad.stdout), (2, ''))
+
+    def test_rename_preserves_observations_and_checks_without_mutating_prior_report(self):
+        prior = self.root / 'old.json'
+        cmd = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
+        capture = subprocess.run([*cmd, 'north=' + str(self.root), 'south=' + str(self.root),
+                                  '--expect', 'base', '--expect-site', 'south=fifo',
+                                  '--format', 'json'], text=True, capture_output=True)
+        self.assertEqual(capture.returncode, 1, capture.stderr)
+        old = capture.stdout
+        prior.write_text(old, encoding='utf-8')
+        sites = ('beta=' + str(self.root), '--baseline', str(prior), '--reuse-requirements', '--fail-on-drift')
+        pairs = ('--rename-site', 'north=alpha', '--rename-site', 'south=beta')
+        result = self.run_cli(*sites, *pairs, '--format', 'jsonl')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        records = list(map(json.loads, result.stdout.splitlines()))
+        summary = records[-1]['summary']
+        self.assertEqual(summary['renamed_sites'], {'north': 'alpha', 'south': 'beta'})
+        self.assertEqual((summary['blocked'], summary['changed']), (1, 0))
+        self.assertEqual(records[2]['target']['reasons'], ['profile-mismatch'])
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'copy')
+        table = self.run_cli(*sites, *pairs)
+        self.assertIn('renamed_site=north->alpha', table.stdout)
+        self.assertIn('backup_slots=8->7', table.stdout)
+        self.assertIn('baseline-drift', table.stdout)
+        for invalid in ('south=alpha', 'north=beta', 'unknown=beta', 'south=south'):
+            bad = self.run_cli(*sites, '--rename-site', 'north=alpha', '--rename-site', invalid)
+            self.assertEqual((bad.returncode, bad.stdout), (2, ''))
+        self.assertEqual(prior.read_text(encoding='utf-8'), old)
+
     def test_saved_inspection_requires_complete_selected_targets_and_a_baseline(self):
         path = self.root / 'capture.json'
         path.write_text(self.run_cli('--patch', 'router', '--format', 'json').stdout, encoding='utf-8')

@@ -132,13 +132,41 @@ def saved_requirements(rows, summary):
     return profiles, pinned, minimum
 
 
+def combine_requirements(parts):
+    """Keep site profiles and require one representable fleet-wide policy."""
+    profiles = {}
+    policy = None
+    for rows, summary in parts:
+        local, pinned, minimum = saved_requirements(rows, summary)
+        current = (bool(local), pinned, minimum)
+        if policy is not None and current != policy:
+            raise ValueError("reports disagree on profile coverage, source pin or minimum free slots")
+        profiles.update(local)
+        policy = current
+    return profiles, pinned, minimum
+
+
+def map_labels(baseline, sites, specs):
+    """Only pair an absent old label with a genuinely new one."""
+    previous = {label for label, _ in baseline}
+    mapping = {}
+    for spec in specs:
+        old, _, new = spec.partition("=")
+        if (old not in previous or old in sites or new not in sites or new in previous
+                or old in mapping or new in mapping.values()):
+            raise ValueError("each --rename-site must pair one removed label with one added label")
+        mapping[old] = new
+    remapped = {(mapping.get(label, label), patch): row for (label, patch), row in baseline.items()}
+    return remapped, dict(sorted(mapping.items()))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
     p.add_argument("--current-report", type=Path, action="append",
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
     p.add_argument("--assemble", action="store_true",
-                   help="build a first fleet report from saved observations using only newly supplied checks")
+                   help="build a first fleet report from saved observations")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
     p.add_argument("--expect", choices=PROFILES)
     p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
@@ -147,7 +175,9 @@ def main(argv=None):
     p.add_argument("--min-free-slots", type=int, choices=range(9))
     p.add_argument("--baseline", type=Path, help="previous JSON or JSONL report, same labels and selection")
     p.add_argument("--reuse-requirements", action="store_true",
-                   help="reapply the profiles, pin and free slot requirements saved in --baseline")
+                   help="reapply requirements from the baseline or compatible captures during assembly")
+    p.add_argument("--rename-site", action="append", default=[], metavar="OLD=NEW",
+                   help="match a removed baseline label to its new checkout label, repeat for distinct pairs")
     p.add_argument("--baseline-subset", action="store_true",
                    help="recheck only specified labels and patches from a complete saved fleet")
     p.add_argument("--compare-membership", action="store_true",
@@ -173,9 +203,11 @@ def main(argv=None):
         p.error("--baseline-subset requires --baseline and excludes --compare-membership")
     if a.compare_membership and not a.baseline:
         p.error("--compare-membership requires --baseline")
+    if a.rename_site and not a.baseline:
+        p.error("--rename-site requires --baseline")
     if a.reuse_requirements:
-        if not a.baseline:
-            p.error("--reuse-requirements requires --baseline")
+        if not (a.baseline or a.assemble):
+            p.error("--reuse-requirements requires --baseline or --assemble")
         if a.compare_membership or a.expect or a.expect_site or a.require_pinned or a.min_free_slots is not None:
             p.error("--reuse-requirements cannot be combined with --compare-membership or explicit requirements")
     if a.min_free_slots is None:
@@ -188,6 +220,7 @@ def main(argv=None):
         sites[label] = Path(path)
     selected = [t for t in TARGETS if a.patch in ("both", t[0])]
     captured = None
+    parts = []
     if a.current_report is not None:
         if len(a.current_report) > 24:
             p.error("use at most 24 current reports")
@@ -205,6 +238,7 @@ def main(argv=None):
                 p.error("current reports must cover at most 24 sites with no repeated labels")
             sites.update(dict.fromkeys(labels))
             captured.update(part)
+            parts.append((part, footer))
     site_profiles = {}
     for spec in a.expect_site:
         label, _, profile = spec.partition("=")
@@ -217,7 +251,17 @@ def main(argv=None):
         baseline, summary = read_baseline(a.baseline) if a.baseline else (None, None)
     except (OSError, ValueError, TypeError, RecursionError):
         p.error("cannot read a valid fleet baseline")
+    if a.assemble and a.reuse_requirements:
+        try:
+            site_profiles, a.require_pinned, a.min_free_slots = combine_requirements(parts)
+        except ValueError as error:
+            p.error(f"cannot combine saved requirements: {error}")
     membership = None
+    if a.rename_site:
+        try:
+            baseline, renames = map_labels(baseline, sites, a.rename_site)
+        except ValueError as error:
+            p.error(str(error))
     if baseline is not None:
         previous = {label for label, _ in baseline}
         if a.baseline_subset:
@@ -282,6 +326,8 @@ def main(argv=None):
         summary["inspection_requirements"] = {"require_pinned": a.require_pinned, "min_free_slots": a.min_free_slots}
     if captured is not None:
         summary["inspection_source"] = "saved-report"
+    if a.rename_site:
+        summary["renamed_sites"] = renames
     if a.baseline_subset:
         summary["omitted_targets"] = len(baseline) - len(rows)
     if membership is not None:
@@ -306,6 +352,9 @@ def main(argv=None):
                   *(["below_minimum=" + ",".join(below)] if below else []),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if a.rename_site:
+            for old, new in renames.items():
+                print(f"renamed_site={old}->{new}")
         if a.baseline_subset:
             print("omitted_targets={omitted_targets}".format(**summary))
         if "inspection_requirements" in summary:
