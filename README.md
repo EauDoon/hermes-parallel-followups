@@ -140,8 +140,11 @@ For a first fleet baseline, collect separate captures without access to the orig
 python3 tools/fleet_preflight.py --assemble --current-report control.json --current-report canary.jsonl --expect base --expect-site canary=fifo --format json > first.json
 ```
 
-Supply the checks you want to keep. Assembly takes only the observations from each file. It discards
-old checks, verdicts and differences. A blocked target still appears in the output and causes exit 1.
+By default, supply fresh checks. To keep the checks recorded at each site instead, run
+`--assemble --current-report control.json --current-report canary.jsonl --reuse-requirements`.
+Each capture must record requirements. All must agree on the source pin and minimum free
+slots. Profiles may differ by site but must cover every site or none. A conflict exits 2
+without a report. In either mode the command recomputes verdicts from observations. A blocked target still appears in the output and causes exit 1.
 Review the result before using it as `--baseline first.json --reuse-requirements` on the next run.
 Assembly has no earlier state to compare. It rejects `--baseline` and drift options.
 
@@ -155,6 +158,18 @@ Each file must contain complete results for the same patch selection. Use distin
 files, up to 24 sites in total. A duplicate site or incomplete report exits 2 without a partial result.
 
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
+
+If the same checkout has a new label, pair the old and new names explicitly.
+
+```sh
+python3 tools/fleet_preflight.py west=/fresh/west --baseline east.json --rename-site east=west --reuse-requirements --fail-on-drift
+```
+
+A rename carries the baseline observations and any reused profile to the new label. Changes
+to files, states or free slots still count as drift. The rename itself does not. Review the
+`renamed_sites` mapping in JSON or the `renamed_site` lines in the table. Repeat the option
+for distinct pairs. Each old label must have disappeared and each new label must be new.
+Use only for known continuations of the same checkout. No files or labels on disk change.
 
 When checkout labels have changed, add `--compare-membership` to the baseline comparison. The table lists added, removed and common labels. An empty group displays `(none)`. A checkout named `none` appears as `none`. The JSON and JSONL summaries use an empty list for an empty group.
 
