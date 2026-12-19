@@ -116,7 +116,18 @@ python3 tools/fleet_preflight.py control=/fresh/control canary=/fresh/canary \
 
 This rechecks each saved profile, the source pin if requested and the minimum free slots against the current files. A persistent mismatch still exits 1 even when no files have changed. Plain `--baseline` only compares observations. Add `--fail-on-drift` separately if any change should fail.
 
-By default, use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the requirements or compare membership, omit `--reuse-requirements` and supply the new checks explicitly.
+By default, use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the existing requirements, omit `--reuse-requirements` and supply the new checks explicitly.
+
+To admit new checkouts while retaining the saved profiles, pin and slot threshold, declare
+every addition once. For example, replace canary with east while retaining control.
+
+```sh
+python3 tools/fleet_preflight.py control=/fresh/control east=/fresh/east --baseline fleet.json --reuse-requirements --compare-membership --onboard-site east=fifo
+```
+
+Use a complete baseline with profiles. Review the membership list for removals. Add
+`--fail-on-drift` to fail for membership changes as well. The onboarding option cannot
+override a retained or renamed profile.
 
 To recheck all sites that failed their saved inspection requirements, reuse the
 original list of paths and patch selection. For example, run
@@ -126,6 +137,14 @@ saved observations. It ignores old verdict text and drift between earlier report
 Only affected sites are inspected, with every selected patch. See `retried_sites`
 and `omitted_targets`. A pass covers just the retry. Keep the full baseline.
 No sites to retry, an incomplete list or a previous subset exits 2.
+
+To reassess the entire fleet after receiving a corrected report for just some sites, run
+`python3 tools/fleet_preflight.py --baseline fleet.json --current-report retry.jsonl --reuse-requirements --refresh-sites --format json`.
+Use the original full baseline and the same patch selection. Only complete known sites
+may be replaced. Repeat `--current-report` for distinct sites. The command recomputes all
+gates from the combined observations. Check `refreshed_sites` and `carried_sites` before
+using the result. Carried observations come from the older baseline and say nothing
+about subsequent changes on disk. Inspect every checkout again for a fresh decision.
 
 To retry only the canary's router after a failed inspection, run
 `python3 tools/fleet_preflight.py canary=/fresh/canary --patch router --baseline fleet.json --baseline-subset --reuse-requirements`.

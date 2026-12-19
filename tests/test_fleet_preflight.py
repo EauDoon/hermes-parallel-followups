@@ -253,6 +253,46 @@ class FleetTests(unittest.TestCase):
             refused = run('--join-patches')
             self.assertEqual((refused.returncode, refused.stdout), (2, ''))
 
+    def test_onboard_requires_exact_additions_and_keeps_existing_checks(self):
+        prior = self.root / 'baseline.json'
+        prior.write_text(self.run_cli('--expect', 'base', '--min-free-slots', '7',
+                                      '--format', 'json').stdout, encoding='utf-8')
+        args = ('beta=' + str(self.root), '--baseline', str(prior), '--reuse-requirements',
+                '--compare-membership', '--onboard-site', 'beta=fifo')
+        result = self.run_cli(*args, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['summary']['membership']['added'], ['beta'])
+        self.assertEqual(data['summary']['inspection_requirements']['min_free_slots'], 7)
+        self.assertEqual([r['reasons'] for r in data['targets']], [[], [], ['profile-mismatch'], []])
+        for extra in (('--onboard-site', 'alpha=base'), ('--onboard-site', 'beta=fifo'),
+                      ('gamma=' + str(self.root),), ('--retry-blocked',)):
+            refused = self.run_cli(*args, *extra)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+
+    def test_refresh_carries_blockers_and_replaces_selected_observations(self):
+        prior, capture = self.root / 'prior.json', self.root / 'retry.jsonl'
+        data = json.loads(self.run_cli('beta=' + str(self.root), '--min-free-slots', '8',
+                                       '--format', 'json').stdout)
+        for row in data['targets']:
+            row['free_slots']['backup_slots'] = 1
+        prior.write_text(json.dumps(data), encoding='utf-8')
+        capture.write_text(self.run_cli('--format', 'jsonl').stdout, encoding='utf-8')
+        args = [sys.executable, str(ROOT / 'tools/fleet_preflight.py'), '--refresh-sites',
+                '--baseline', str(prior), '--current-report', str(capture),
+                '--reuse-requirements', '--format', 'json']
+        result = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['summary']['refreshed_sites'], ['alpha'])
+        self.assertEqual(report['summary']['carried_sites'], ['beta'])
+        self.assertEqual([r['reasons'] for r in report['targets']],
+                         [[], [], ['recovery-capacity'], ['recovery-capacity']])
+        data['summary']['omitted_targets'] = 2
+        prior.write_text(json.dumps(data), encoding='utf-8')
+        refused = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+
     def test_retry_blocked_rechecks_whole_sites_using_observations(self):
         source = self.root / 'full.json'
         args = ('beta=' + str(self.root), '--baseline', str(source), '--reuse-requirements', '--retry-blocked')

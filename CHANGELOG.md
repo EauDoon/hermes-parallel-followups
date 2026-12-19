@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Admit new checkouts with explicit profiles while preserving the existing fleet checks.
+- Refresh selected sites from saved captures and recheck the full fleet with the carried observations identified.
 - Join complementary single-patch captures by site with `--join-patches`.
 - Reinspect only the checkouts that failed their saved inspection requirements with `--retry-blocked`.
 
