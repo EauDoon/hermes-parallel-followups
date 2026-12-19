@@ -2,6 +2,7 @@
 """Compare selected local Hermes checkouts. Never installs patches or contacts gateways."""
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
@@ -33,6 +34,20 @@ def summarize(report):
     complete = ok and bool(re.fullmatch("[a-f0-9]{64}", digest)) and len(slots) == 3
     return {"state": state if complete else "UNAVAILABLE", "source": verdict if complete else "unknown",
             "sha256": digest if complete else None, "free_slots": slots if complete else {}}
+
+
+def inspect_sites(sites, selected, timeout, jobs):
+    """Inspect each offline target once. Report order is independent of completion order."""
+    requests = [(label, target) for label in sorted(sites) for target in selected]
+
+    def inspect(request):
+        label, target = request
+        return (label, target[0]), summarize(inspect_target(sites[label], *target, timeout=timeout))
+
+    if jobs == 1:
+        return dict(map(inspect, requests))
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        return dict(pool.map(inspect, requests))
 
 
 def jsonl_report(data):
@@ -138,9 +153,13 @@ def main(argv=None):
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
     p.add_argument("--fail-on-drift", action="store_true")
+    p.add_argument("--jobs", type=int, choices=range(1, 5),
+                   help="inspect up to this many checkout targets at once (default: 1)")
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.current_report and a.jobs is not None:
+        p.error("--jobs applies only to checkout paths")
     if a.assemble and (not a.current_report or a.baseline):
         p.error("--assemble requires --current-report and excludes --baseline")
     if a.current_report is not None:
@@ -222,16 +241,14 @@ def main(argv=None):
                 site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
             except ValueError as error:
                 p.error(f"cannot reuse baseline requirements: {error}")
+    observations = captured if captured is not None else inspect_sites(sites, selected, a.timeout, a.jobs or 1)
     rows = []
-    for label, root in sorted(sites.items()):
+    for label in sorted(sites):
         for target in selected:
             name = target[0]
-            if captured is None:
-                row = summarize(inspect_target(root, *target, timeout=a.timeout))
-            else:
-                # Compare observations only. Old gates and deltas belong to the previous comparison.
-                saved = captured[label, name]
-                row = {key: saved[key] for key in ("state", "source", "sha256", "free_slots")}
+            # Compare observations only. Old gates and deltas belong to the previous comparison.
+            saved = observations[label, name]
+            row = {key: saved[key] for key in ("state", "source", "sha256", "free_slots")}
             reasons = []
             if row["state"] == "UNAVAILABLE":
                 reasons.append("inspection-unavailable")
