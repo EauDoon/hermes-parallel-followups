@@ -119,7 +119,9 @@ def saved_requirements(rows, summary):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("checkouts", nargs="+", metavar="LABEL=PATH")
+    p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
+    p.add_argument("--current-report", type=Path,
+                   help="compare a saved JSON or JSONL inspection against --baseline without any checkouts")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
     p.add_argument("--expect", choices=PROFILES)
     p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
@@ -137,6 +139,11 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.current_report is not None:
+        if a.checkouts or not a.baseline:
+            p.error("--current-report requires --baseline and cannot be mixed with checkout paths")
+    elif not a.checkouts:
+        p.error("provide at least one LABEL=PATH or a saved --current-report with --baseline")
     if len(a.checkouts) > 24 or (a.fail_on_drift and not a.baseline):
         p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
     if a.baseline_subset and (not a.baseline or a.compare_membership):
@@ -156,6 +163,17 @@ def main(argv=None):
         if not eq or not path or not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", label) or label in sites:
             p.error("expected unique LABEL=PATH (letters, digits, dot, dash or underscore)")
         sites[label] = Path(path)
+    selected = [t for t in TARGETS if a.patch in ("both", t[0])]
+    captured = None
+    if a.current_report is not None:
+        try:
+            captured, footer = read_baseline(a.current_report)
+        except (OSError, ValueError, TypeError, RecursionError):
+            p.error("cannot read a valid current fleet report")
+        sites = dict.fromkeys(label for label, _ in captured)
+        expected = {(label, target[0]) for label in sites for target in selected}
+        if footer is None or not 1 <= len(sites) <= 24 or captured.keys() != expected:
+            p.error("current report must be complete and match the requested patch selection")
     site_profiles = {}
     for spec in a.expect_site:
         label, _, profile = spec.partition("=")
@@ -168,7 +186,6 @@ def main(argv=None):
         baseline, summary = read_baseline(a.baseline) if a.baseline else (None, None)
     except (OSError, ValueError, TypeError, RecursionError):
         p.error("cannot read a valid fleet baseline")
-    selected = [t for t in TARGETS if a.patch in ("both", t[0])]
     membership = None
     if baseline is not None:
         previous = {label for label, _ in baseline}
@@ -197,7 +214,12 @@ def main(argv=None):
     for label, root in sorted(sites.items()):
         for target in selected:
             name = target[0]
-            row = summarize(inspect_target(root, *target, timeout=a.timeout))
+            if captured is None:
+                row = summarize(inspect_target(root, *target, timeout=a.timeout))
+            else:
+                # Compare observations only. Old gates and deltas belong to the previous comparison.
+                saved = captured[label, name]
+                row = {key: saved[key] for key in ("state", "source", "sha256", "free_slots")}
             reasons = []
             if row["state"] == "UNAVAILABLE":
                 reasons.append("inspection-unavailable")
@@ -229,6 +251,8 @@ def main(argv=None):
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
     if a.require_pinned or a.min_free_slots:
         summary["inspection_requirements"] = {"require_pinned": a.require_pinned, "min_free_slots": a.min_free_slots}
+    if captured is not None:
+        summary["inspection_source"] = "saved-report"
     if a.baseline_subset:
         summary["omitted_targets"] = len(baseline) - len(rows)
     if membership is not None:
@@ -240,6 +264,8 @@ def main(argv=None):
             print(json.dumps({"format": FORMAT, "target": row}))
         print(json.dumps({"format": FORMAT, "summary": summary}))
     else:
+        if captured is not None:
+            print("inspection_source=saved-report")
         for r in rows:
             below = [f"{family}:{free}" for family, free in r["free_slots"].items() if free < a.min_free_slots]
             print(r["label"], r["patch"], r["state"], r["source"], "changes=" + (",".join(r["changed"]) or "none"),

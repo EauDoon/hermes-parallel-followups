@@ -121,6 +121,49 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(repeated.returncode, 1)
         self.assertEqual(json.loads(repeated.stdout)['summary']['changed'], 0)
 
+    def test_compare_saved_reports_recomputes_gates_without_checkouts(self):
+        previous, later = self.root / 'before.json', self.root / 'after.jsonl'
+        previous.write_text(self.run_cli('--expect', 'base', '--min-free-slots', '8',
+                                         '--format', 'json').stdout, encoding='utf-8')
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'old')
+        capture = self.run_cli('--format', 'jsonl', '--expect', 'parallel')
+        self.assertEqual(capture.returncode, 1)
+        later.write_text(capture.stdout, encoding='utf-8')
+        args = ('--baseline', str(previous), '--reuse-requirements', '--fail-on-drift')
+        expected = self.run_cli(*args, '--format', 'json')
+        (self.root / 'gateway').rename(self.root / 'archived')
+        cmd = [sys.executable, str(ROOT/'tools/fleet_preflight.py'), '--current-report', str(later), *args]
+        result = subprocess.run([*cmd, '--format', 'json'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['summary'].pop('inspection_source'), 'saved-report')
+        self.assertEqual(report, json.loads(expected.stdout))
+        self.assertEqual([r['reasons'] for r in report['targets']], [['recovery-capacity', 'baseline-drift'], []])
+        table = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertIn('inspection_source=saved-report', table.stdout)
+        self.assertIn('backup_slots=8->7', table.stdout)
+        self.assertEqual(later.read_text(encoding='utf-8'), capture.stdout)
+        self.assertEqual(self.run_cli('--current-report', str(later), *args).returncode, 2)
+
+    def test_saved_inspection_requires_complete_selected_targets_and_a_baseline(self):
+        path = self.root / 'capture.json'
+        path.write_text(self.run_cli('--patch', 'router', '--format', 'json').stdout, encoding='utf-8')
+        cli = [sys.executable, str(ROOT/'tools/fleet_preflight.py')]
+        current = ['--current-report', str(path)]
+        both = [*current, '--baseline', str(path)]
+        valid = [*both, '--patch', 'router']
+        result = subprocess.run([*cli, *valid, '--format', 'jsonl'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1])['summary']['inspection_source'], 'saved-report')
+        report = json.loads(path.read_text(encoding='utf-8'))
+        del report['summary']
+        incomplete = self.root / 'partial.json'
+        incomplete.write_text(json.dumps(report), encoding='utf-8')
+        for args in ([], current, both, ['--baseline', str(path), '--current-report', str(incomplete),
+                                        '--patch', 'router']):
+            invalid = subprocess.run([*cli, *args], capture_output=True, text=True)
+            self.assertEqual((invalid.returncode, invalid.stdout), (2, ''))
+
     def test_subset_retries_one_target_with_saved_checks_and_counts_omissions(self):
         other = self.root / 'other'
         shutil.copytree(self.root / 'gateway', other / 'gateway')
