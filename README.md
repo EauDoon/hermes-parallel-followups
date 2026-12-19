@@ -118,6 +118,15 @@ This rechecks each saved profile, the source pin if requested and the minimum fr
 
 By default, use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the requirements or compare membership, omit `--reuse-requirements` and supply the new checks explicitly.
 
+To recheck all sites that failed their saved inspection requirements, reuse the
+original list of paths and patch selection. For example, run
+`python3 tools/fleet_preflight.py control=/fresh/control canary=/fresh/canary --baseline fleet.json --reuse-requirements --retry-blocked`.
+The tool recomputes availability, profile, source and capacity failures from the
+saved observations. It ignores old verdict text and drift between earlier reports.
+Only affected sites are inspected, with every selected patch. See `retried_sites`
+and `omitted_targets`. A pass covers just the retry. Keep the full baseline.
+No sites to retry, an incomplete list or a previous subset exits 2.
+
 To retry only the canary's router after a failed inspection, run
 `python3 tools/fleet_preflight.py canary=/fresh/canary --patch router --baseline fleet.json --baseline-subset --reuse-requirements`.
 Every selected label and patch must be present in a complete report. The summary counts skipped targets in `omitted_targets`. The exit code covers only the selected targets. Save the retry separately to keep the original full baseline. Use `--compare-membership` separately to inspect additions or removals.
@@ -156,6 +165,17 @@ python3 tools/fleet_preflight.py --baseline fleet.json --current-report control.
 
 Each file must contain complete results for the same patch selection. Use distinct site labels across
 files, up to 24 sites in total. A duplicate site or incomplete report exits 2 without a partial result.
+
+If each operator collected a different patch for the same sites, join the two halves.
+
+```sh
+python3 tools/fleet_preflight.py --assemble --join-patches --current-report router.json --current-report debounce.jsonl --reuse-requirements --format json
+```
+
+Each file must contain exactly one patch, each site must have both patches
+exactly once across the captures, and reused profiles must agree within a site.
+Supply up to 48 files for 24 sites. The same option works with `--baseline`
+instead of `--assemble`. Pair only observations from the same stationary copies.
 
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
 

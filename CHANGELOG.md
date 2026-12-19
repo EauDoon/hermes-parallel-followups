@@ -16,6 +16,9 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Join complementary single-patch captures by site with `--join-patches`.
+- Reinspect only the checkouts that failed their saved inspection requirements with `--retry-blocked`.
+
 - Carry saved site profiles and shared inspection requirements into an assembled report with `--reuse-requirements`.
 - Compare a renamed checkout against its original state and profile with `--rename-site OLD=NEW`.
 
