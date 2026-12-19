@@ -141,6 +141,8 @@ def combine_requirements(parts):
         current = (bool(local), pinned, minimum)
         if policy is not None and current != policy:
             raise ValueError("reports disagree on profile coverage, source pin or minimum free slots")
+        if any(profiles.get(label, profile) != profile for label, profile in local.items()):
+            raise ValueError("patch reports disagree on the profile for a shared label")
         profiles.update(local)
         policy = current
     return profiles, pinned, minimum
@@ -160,11 +162,29 @@ def map_labels(baseline, sites, specs):
     return remapped, dict(sorted(mapping.items()))
 
 
+def inspection_reasons(row, patch, profile, pinned, minimum):
+    """Recompute persistent failures from observations, excluding comparison-only drift."""
+    reasons = []
+    if row["state"] == "UNAVAILABLE":
+        reasons.append("inspection-unavailable")
+    if profile and row["state"] != PROFILES[profile][patch]:
+        reasons.append("profile-mismatch")
+    if pinned and row["source"] != "matched":
+        reasons.append("source-not-pinned")
+    if any(n < minimum for n in row["free_slots"].values()):
+        reasons.append("recovery-capacity")
+    return reasons
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
     p.add_argument("--current-report", type=Path, action="append",
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
+    p.add_argument("--join-patches", action="store_true",
+                   help="join complementary router-only and debounce-only saved captures by site")
+    p.add_argument("--retry-blocked", action="store_true",
+                   help="inspect only sites failing saved requirements, using the full checkout list")
     p.add_argument("--assemble", action="store_true",
                    help="build a first fleet report from saved observations")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
@@ -188,6 +208,11 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.join_patches and (not a.current_report or a.patch != "both"):
+        p.error("--join-patches requires --current-report and both patches")
+    if a.retry_blocked and (not a.checkouts or not a.baseline or not a.reuse_requirements
+                            or a.baseline_subset or a.rename_site):
+        p.error("--retry-blocked requires the full checkout list, --baseline and --reuse-requirements")
     if a.current_report and a.jobs is not None:
         p.error("--jobs applies only to checkout paths")
     if a.assemble and (not a.current_report or a.baseline):
@@ -222,8 +247,9 @@ def main(argv=None):
     captured = None
     parts = []
     if a.current_report is not None:
-        if len(a.current_report) > 24:
-            p.error("use at most 24 current reports")
+        limit = 48 if a.join_patches else 24
+        if len(a.current_report) > limit:
+            p.error(f"use at most {limit} current reports")
         captured = {}
         for path in a.current_report:
             try:
@@ -232,13 +258,21 @@ def main(argv=None):
                 p.error("cannot read a valid current fleet report")
             labels = {label for label, _ in part}
             expected = {(label, target[0]) for label in labels for target in selected}
-            if footer is None or not labels or part.keys() != expected:
-                p.error("current report must be complete and match the requested patch selection")
-            if labels & sites.keys() or len(sites) + len(labels) > 24:
-                p.error("current reports must cover at most 24 sites with no repeated labels")
+            if a.join_patches:
+                if footer is None or not labels or len({patch for _, patch in part}) != 1:
+                    p.error("each joined report must cover exactly one patch")
+                if captured.keys() & part.keys() or len(labels | sites.keys()) > 24:
+                    p.error("use at most 24 sites with no duplicate patch observations")
+            else:
+                if footer is None or not labels or part.keys() != expected:
+                    p.error("current report must be complete and match the requested patch selection")
+                if labels & sites.keys() or len(sites) + len(labels) > 24:
+                    p.error("current reports must cover at most 24 sites with no repeated labels")
             sites.update(dict.fromkeys(labels))
             captured.update(part)
             parts.append((part, footer))
+        if a.join_patches and len(captured) != 2 * len(sites):
+            p.error("each joined site requires both patch observations")
     site_profiles = {}
     for spec in a.expect_site:
         label, _, profile = spec.partition("=")
@@ -285,6 +319,14 @@ def main(argv=None):
                 site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
             except ValueError as error:
                 p.error(f"cannot reuse baseline requirements: {error}")
+    if a.retry_blocked:
+        if summary.get("omitted_targets"):
+            p.error("retry from the full baseline, not a previous subset")
+        blocked = {label for (label, patch), row in baseline.items()
+                   if inspection_reasons(row, patch, site_profiles.get(label), a.require_pinned, a.min_free_slots)}
+        if not blocked:
+            p.error("no sites failed the saved inspection requirements")
+        sites = {label: sites[label] for label in sorted(blocked)}
     observations = captured if captured is not None else inspect_sites(sites, selected, a.timeout, a.jobs or 1)
     rows = []
     for label in sorted(sites):
@@ -293,16 +335,8 @@ def main(argv=None):
             # Compare observations only. Old gates and deltas belong to the previous comparison.
             saved = observations[label, name]
             row = {key: saved[key] for key in ("state", "source", "sha256", "free_slots")}
-            reasons = []
-            if row["state"] == "UNAVAILABLE":
-                reasons.append("inspection-unavailable")
             profile = site_profiles.get(label, a.expect)
-            if profile and row["state"] != PROFILES[profile][name]:
-                reasons.append("profile-mismatch")
-            if a.require_pinned and row["source"] != "matched":
-                reasons.append("source-not-pinned")
-            if any(n < a.min_free_slots for n in row["free_slots"].values()):
-                reasons.append("recovery-capacity")
+            reasons = inspection_reasons(row, name, profile, a.require_pinned, a.min_free_slots)
             prior = baseline.get((label, name)) if baseline is not None else None
             changed = [] if prior is None else [field for field in row if row[field] != prior[field]]
             if changed and a.fail_on_drift:
@@ -328,7 +362,9 @@ def main(argv=None):
         summary["inspection_source"] = "saved-report"
     if a.rename_site:
         summary["renamed_sites"] = renames
-    if a.baseline_subset:
+    if a.retry_blocked:
+        summary["retried_sites"] = sorted(sites)
+    if a.baseline_subset or a.retry_blocked:
         summary["omitted_targets"] = len(baseline) - len(rows)
     if membership is not None:
         summary["membership"] = membership
@@ -355,7 +391,9 @@ def main(argv=None):
         if a.rename_site:
             for old, new in renames.items():
                 print(f"renamed_site={old}->{new}")
-        if a.baseline_subset:
+        if a.retry_blocked:
+            print("retried_sites=" + ",".join(summary["retried_sites"]))
+        if a.baseline_subset or a.retry_blocked:
             print("omitted_targets={omitted_targets}".format(**summary))
         if "inspection_requirements" in summary:
             print(f"require_pinned={a.require_pinned} min_free_slots={a.min_free_slots}")
