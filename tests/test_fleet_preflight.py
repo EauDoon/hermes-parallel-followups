@@ -257,9 +257,11 @@ class FleetTests(unittest.TestCase):
     def test_rename_preserves_observations_and_checks_without_mutating_prior_report(self):
         prior = self.root / 'old.json'
         cmd = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
-        old = subprocess.check_output([*cmd, 'north=' + str(self.root), 'south=' + str(self.root),
-                                       '--expect', 'base', '--expect-site', 'south=fifo',
-                                       '--format', 'json'], text=True)
+        capture = subprocess.run([*cmd, 'north=' + str(self.root), 'south=' + str(self.root),
+                                  '--expect', 'base', '--expect-site', 'south=fifo',
+                                  '--format', 'json'], text=True, capture_output=True)
+        self.assertEqual(capture.returncode, 1, capture.stderr)
+        old = capture.stdout
         prior.write_text(old, encoding='utf-8')
         sites = ('beta=' + str(self.root), '--baseline', str(prior), '--reuse-requirements', '--fail-on-drift')
         pairs = ('--rename-site', 'north=alpha', '--rename-site', 'south=beta')
