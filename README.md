@@ -128,6 +128,17 @@ The command recomputes differences and checks from the supplied options. It igno
 previous differences stored in the later file. Omit `--reuse-requirements` to supply new checks.
 Use checkout paths instead of `--current-report` for a fresh inspection.
 
+For a first fleet baseline, collect separate captures without access to the original checkouts.
+
+```sh
+python3 tools/fleet_preflight.py --assemble --current-report control.json --current-report canary.jsonl --expect base --expect-site canary=fifo --format json > first.json
+```
+
+Supply the checks you want to keep. Assembly takes only the observations from each file. It discards
+old checks, verdicts and differences. A blocked target still appears in the output and causes exit 1.
+Review the result before using it as `--baseline first.json --reuse-requirements` on the next run.
+Assembly has no earlier state to compare. It rejects `--baseline` and drift options.
+
 When operators send separate captures, repeat `--current-report` to check the combined fleet in one pass.
 
 ```sh
