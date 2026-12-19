@@ -116,6 +116,18 @@ To retry only the canary's router after a failed inspection, run
 `python3 tools/fleet_preflight.py canary=/fresh/canary --patch router --baseline fleet.json --baseline-subset --reuse-requirements`.
 Every selected label and patch must be present in a complete report. The summary counts skipped targets in `omitted_targets`. The exit code covers only the selected targets. Save the retry separately to keep the original full baseline. Use `--compare-membership` separately to inspect additions or removals.
 
+If the checkouts are gone, compare two complete saved inspections directly.
+
+```sh
+python3 tools/fleet_preflight.py --baseline fleet.json --current-report later.jsonl --reuse-requirements
+```
+
+The table and JSON summaries mark the result with `inspection_source=saved-report`.
+This compares recorded observations only. Supply the same `--patch` selection as the later capture.
+The command recomputes differences and checks from the supplied options. It ignores verdicts and
+previous differences stored in the later file. Omit `--reuse-requirements` to supply new checks.
+Use checkout paths instead of `--current-report` for a fresh inspection.
+
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
 
 When checkout labels have changed, add `--compare-membership` to the baseline comparison. The table lists added, removed and common labels. An empty group displays `(none)`. A checkout named `none` appears as `none`. The JSON and JSONL summaries use an empty list for an empty group.
