@@ -129,6 +129,8 @@ def main(argv=None):
     p.add_argument("--baseline", type=Path, help="previous JSON or JSONL report, same labels and selection")
     p.add_argument("--reuse-requirements", action="store_true",
                    help="reapply the profiles, pin and free slot requirements saved in --baseline")
+    p.add_argument("--baseline-subset", action="store_true",
+                   help="recheck only specified labels and patches from a complete saved fleet")
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
     p.add_argument("--fail-on-drift", action="store_true")
@@ -137,6 +139,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     if len(a.checkouts) > 24 or (a.fail_on_drift and not a.baseline):
         p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
+    if a.baseline_subset and (not a.baseline or a.compare_membership):
+        p.error("--baseline-subset requires --baseline and excludes --compare-membership")
     if a.compare_membership and not a.baseline:
         p.error("--compare-membership requires --baseline")
     if a.reuse_requirements:
@@ -168,7 +172,13 @@ def main(argv=None):
     membership = None
     if baseline is not None:
         previous = {label for label, _ in baseline}
-        if a.compare_membership:
+        if a.baseline_subset:
+            patches = {patch for _, patch in baseline}
+            if summary is None or len(previous) > 24 or len(baseline) != len(previous) * len(patches):
+                p.error("--baseline-subset requires a complete report with the same patches for every label")
+            if not sites.keys() <= previous or any(t[0] not in patches for t in selected):
+                p.error("every selected label and patch must exist in the baseline")
+        elif a.compare_membership:
             expected = {(label, target[0]) for label in previous for target in selected}
             if not 1 <= len(previous) <= 24 or baseline.keys() != expected:
                 p.error("baseline must contain the same patch selection for every previous label")
@@ -219,6 +229,8 @@ def main(argv=None):
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
     if a.require_pinned or a.min_free_slots:
         summary["inspection_requirements"] = {"require_pinned": a.require_pinned, "min_free_slots": a.min_free_slots}
+    if a.baseline_subset:
+        summary["omitted_targets"] = len(baseline) - len(rows)
     if membership is not None:
         summary["membership"] = membership
     if a.format == "json":
@@ -239,6 +251,8 @@ def main(argv=None):
                   *(["below_minimum=" + ",".join(below)] if below else []),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if a.baseline_subset:
+            print("omitted_targets={omitted_targets}".format(**summary))
         if "inspection_requirements" in summary:
             print(f"require_pinned={a.require_pinned} min_free_slots={a.min_free_slots}")
         if membership is not None:

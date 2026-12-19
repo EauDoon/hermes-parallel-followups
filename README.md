@@ -110,7 +110,11 @@ python3 tools/fleet_preflight.py control=/fresh/control canary=/fresh/canary \
 
 This rechecks each saved profile, the source pin if requested and the minimum free slots against the current files. A persistent mismatch still exits 1 even when no files have changed. Plain `--baseline` only compares observations. Add `--fail-on-drift` separately if any change should fail.
 
-Use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the requirements or compare membership, omit `--reuse-requirements` and supply the new checks explicitly.
+By default, use a complete JSON or JSONL capture with recorded requirements, identical labels and the same `--patch` selection. Missing or conflicting profile entries, invalid thresholds and reports without any recorded requirements exit 2. To change the requirements or compare membership, omit `--reuse-requirements` and supply the new checks explicitly.
+
+To retry only the canary's router after a failed inspection, run
+`python3 tools/fleet_preflight.py canary=/fresh/canary --patch router --baseline fleet.json --baseline-subset --reuse-requirements`.
+Every selected label and patch must be present in a complete report. The summary counts skipped targets in `omitted_targets`. The exit code covers only the selected targets. Save the retry separately to keep the original full baseline. Use `--compare-membership` separately to inspect additions or removals.
 
 When the file changes but the patch state stays the same, the table still shows `sha256=OLD->NEW` with both full digests. JSON and JSONL include `sha256_change` with `before` and `after` whenever both inspections supply different digests. An unavailable inspection has no file to compare. Saving the current capture as the next baseline resets the comparison.
 

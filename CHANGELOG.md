@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Retry selected labels and patches against a complete saved fleet with `--baseline-subset`. The summary counts omitted targets.
+
 - Fleet preflight can reapply saved per-checkout profiles, source pin and recovery slot requirements to fresh offline copies with `--baseline FILE --reuse-requirements`.
 
 - Offline fleet comparisons now show both file digests when the target changes, even if the patch state stays the same.
