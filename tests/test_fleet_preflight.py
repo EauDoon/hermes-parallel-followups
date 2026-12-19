@@ -145,6 +145,32 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(later.read_text(encoding='utf-8'), capture.stdout)
         self.assertEqual(self.run_cli('--current-report', str(later), *args).returncode, 2)
 
+    def test_collect_saved_sites_matches_combined_inspection_and_rejects_overlap(self):
+        other = self.root / 'other'
+        shutil.copytree(self.root / 'gateway', other / 'gateway')
+        beta = 'beta=' + str(other)
+        baseline, a, b = (self.root / name for name in ('before.json', 'a.json', 'b.jsonl'))
+        baseline.write_text(self.run_cli(beta, '--expect', 'base', '--min-free-slots', '8',
+                                         '--format', 'json').stdout, encoding='utf-8')
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'old')
+        cli = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
+        a.write_text(self.run_cli('--format', 'json').stdout, encoding='utf-8')
+        b.write_text(subprocess.check_output([*cli, beta, '--format', 'jsonl'], text=True), encoding='utf-8')
+        args = ['--baseline', str(baseline), '--reuse-requirements', '--fail-on-drift', '--format', 'json']
+        live = json.loads(self.run_cli(beta, *args).stdout)
+        self.assertEqual((live['summary']['targets'], live['summary']['blocked']), (4, 1))
+        for left, right in ((a, b), (b, a), (a, a), (baseline, b)):
+            result = subprocess.run([*cli, *args, '--current-report', str(left), '--current-report', str(right)],
+                                    capture_output=True, text=True)
+            if left == right or left == baseline:
+                self.assertEqual((result.returncode, result.stdout), (2, ''))
+                self.assertIn('repeated labels', result.stderr)
+            else:
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report['summary'].pop('inspection_source'), 'saved-report')
+                self.assertEqual(report, live)
+
     def test_saved_inspection_requires_complete_selected_targets_and_a_baseline(self):
         path = self.root / 'capture.json'
         path.write_text(self.run_cli('--patch', 'router', '--format', 'json').stdout, encoding='utf-8')
