@@ -121,6 +121,53 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(repeated.returncode, 1)
         self.assertEqual(json.loads(repeated.stdout)['summary']['changed'], 0)
 
+    def test_subset_retries_one_target_with_saved_checks_and_counts_omissions(self):
+        other = self.root / 'other'
+        shutil.copytree(self.root / 'gateway', other / 'gateway')
+        beta = 'beta=' + str(other)
+        path = self.root / 'before.jsonl'
+        capture = self.run_cli(beta, '--expect', 'base', '--expect-site', 'beta=parallel',
+                               '--min-free-slots', '8', '--format', 'jsonl')
+        self.assertEqual(capture.returncode, 1)
+        path.write_text(capture.stdout, encoding='utf-8')
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'old')
+        replay = ('--baseline', str(path), '--reuse-requirements')
+        selected = (*replay, '--patch', 'debounce')
+        self.assertEqual(self.run_cli(*selected).returncode, 2)
+        full = self.run_cli(beta, *replay, '--format', 'json')
+        expected = json.loads(full.stdout)['targets'][0]
+        retry = (*selected, '--baseline-subset')
+        result = self.run_cli(*retry, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['targets'], [expected])
+        self.assertEqual(expected['reasons'], ['recovery-capacity'])
+        self.assertEqual(report['summary']['omitted_targets'], 3)
+        self.assertIn('omitted_targets=3', self.run_cli(*retry).stdout)
+        clean = self.run_cli(*replay, '--baseline-subset', '--patch', 'router', '--format', 'jsonl')
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        target, footer = map(json.loads, clean.stdout.splitlines())
+        self.assertEqual(target['target']['expected_profile'], 'base')
+        self.assertEqual(footer['summary']['omitted_targets'], 3)
+        self.assertEqual(path.read_text(encoding='utf-8'), capture.stdout)
+
+    def test_subset_requires_known_targets_and_a_complete_baseline(self):
+        path = self.root / 'fleet.json'
+        args = ('--baseline-subset', '--baseline', str(path))
+        report = json.loads(self.run_cli('--patch', 'router', '--format', 'json').stdout)
+        path.write_text(json.dumps(report), encoding='utf-8')
+        for options in (('--baseline-subset',), args, (*args, '--compare-membership'),
+                        (*args, '--patch', 'router', 'unknown=' + str(self.root))):
+            result = self.run_cli(*options)
+            self.assertEqual((result.returncode, result.stdout), (2, ''))
+        report = json.loads(self.run_cli('beta=' + str(self.root), '--format', 'json').stdout)
+        report['targets'].pop()
+        report['summary']['targets'] = 3
+        for item in (report, {'format': report['format'], 'targets': report['targets'][:2]}):
+            path.write_text(json.dumps(item), encoding='utf-8')
+            result = self.run_cli(*args, '--patch', 'router')
+            self.assertEqual((result.returncode, result.stdout), (2, ''))
+
     def test_reuse_jsonl_single_patch_pin_and_independent_drift_gate(self):
         path = self.root / 'before.jsonl'
         patch = ('--patch', 'debounce')
