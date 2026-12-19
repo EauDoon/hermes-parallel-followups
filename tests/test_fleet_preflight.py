@@ -171,6 +171,39 @@ class FleetTests(unittest.TestCase):
                 self.assertEqual(report['summary'].pop('inspection_source'), 'saved-report')
                 self.assertEqual(report, live)
 
+    def test_assemble_first_baseline_from_disjoint_captures_and_replay_requirements(self):
+        cli = [sys.executable, str(ROOT / 'tools/fleet_preflight.py')]
+        def run(*args):
+            return subprocess.run([*cli, *args], capture_output=True, text=True)
+
+        beta = 'beta=' + str(self.root)
+        a, b, first = (self.root / name for name in ('alpha.json', 'beta.jsonl', 'first.json'))
+        a.write_text(self.run_cli('--format', 'json', '--expect', 'parallel').stdout, encoding='utf-8')
+        b.write_text(run(beta, '--format', 'jsonl').stdout, encoding='utf-8')
+        checks = ['--expect', 'base', '--expect-site', 'beta=fifo', '--min-free-slots', '8']
+        live = self.run_cli(beta, *checks, '--format', 'json')
+        (self.root / 'gateway').rename(self.root / 'archived')
+        reports = ['--current-report', str(b), '--current-report', str(a)]
+        result = run('--assemble', *reports, *checks, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first.write_text(result.stdout, encoding='utf-8')
+        report = json.loads(result.stdout)
+        self.assertEqual(report['summary'].pop('inspection_source'), 'saved-report')
+        self.assertEqual(report, json.loads(live.stdout))
+        self.assertEqual([(r['label'], r['patch']) for r in report['targets'] if r['reasons']],
+                         [('beta', 'debounce')])
+        replay = run(*reports, '--baseline', str(first), '--reuse-requirements', '--format', 'json')
+        self.assertEqual((replay.returncode, replay.stdout), (1, result.stdout))
+        clean = run('--assemble', *reports, '--expect', 'base', '--format', 'jsonl')
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(json.loads(clean.stdout.splitlines()[-1])['summary']['targets'], 4)
+        for extra in (['--baseline', str(first)], ['--current-report', str(a)], ['--fail-on-drift'],
+                      ['--reuse-requirements'], ['--patch', 'router']):
+            invalid = run('--assemble', *reports, *extra)
+            self.assertEqual((invalid.returncode, invalid.stdout), (2, ''))
+        self.assertEqual(run('--assemble', beta).returncode, 2)
+        self.assertEqual(run(*reports).returncode, 2)
+
     def test_saved_inspection_requires_complete_selected_targets_and_a_baseline(self):
         path = self.root / 'capture.json'
         path.write_text(self.run_cli('--patch', 'router', '--format', 'json').stdout, encoding='utf-8')

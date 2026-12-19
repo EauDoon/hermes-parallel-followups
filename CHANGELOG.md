@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Build a first fleet baseline from separate JSON or JSONL captures with `--assemble`, even after the original checkouts are gone.
+
 - Combine saved inspections from separate sites by repeating `--current-report` in fleet preflight.
 
 - Compare two archived fleet inspections with `--baseline` and `--current-report` when the original checkouts are unavailable.
