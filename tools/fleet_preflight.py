@@ -121,7 +121,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
     p.add_argument("--current-report", type=Path, action="append",
-                   help="compare saved JSON or JSONL inspections against --baseline; repeat for disjoint sites")
+                   help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
+    p.add_argument("--assemble", action="store_true",
+                   help="build a first fleet report from saved observations using only newly supplied checks")
     p.add_argument("--patch", choices=("both","debounce","router"), default="both")
     p.add_argument("--expect", choices=PROFILES)
     p.add_argument("--expect-site", action="append", default=[], metavar="LABEL=PROFILE",
@@ -139,11 +141,13 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.assemble and (not a.current_report or a.baseline):
+        p.error("--assemble requires --current-report and excludes --baseline")
     if a.current_report is not None:
-        if a.checkouts or not a.baseline:
-            p.error("--current-report requires --baseline and cannot be mixed with checkout paths")
+        if a.checkouts or not (a.baseline or a.assemble):
+            p.error("--current-report requires --baseline or --assemble and excludes checkout paths")
     elif not a.checkouts:
-        p.error("provide at least one LABEL=PATH or a saved --current-report with --baseline")
+        p.error("provide at least one LABEL=PATH or --current-report with --baseline or --assemble")
     if len(a.checkouts) > 24 or (a.fail_on_drift and not a.baseline):
         p.error("use at most 24 checkouts; --fail-on-drift requires --baseline")
     if a.baseline_subset and (not a.baseline or a.compare_membership):
