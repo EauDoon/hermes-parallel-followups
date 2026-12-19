@@ -183,6 +183,10 @@ def main(argv=None):
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
     p.add_argument("--join-patches", action="store_true",
                    help="join complementary router-only and debounce-only saved captures by site")
+    p.add_argument("--refresh-sites", action="store_true",
+                   help="replace complete sites from saved captures and carry the rest of the baseline forward")
+    p.add_argument("--onboard-site", action="append", default=[], metavar="LABEL=PROFILE",
+                   help="admit one new site during membership comparison with reused profiles")
     p.add_argument("--retry-blocked", action="store_true",
                    help="inspect only sites failing saved requirements, using the full checkout list")
     p.add_argument("--assemble", action="store_true",
@@ -230,11 +234,18 @@ def main(argv=None):
         p.error("--compare-membership requires --baseline")
     if a.rename_site and not a.baseline:
         p.error("--rename-site requires --baseline")
+    if a.refresh_sites and (not a.current_report or not a.baseline or not a.reuse_requirements
+                            or a.rename_site or a.compare_membership or a.baseline_subset):
+        p.error("--refresh-sites requires saved captures and a fixed baseline with --reuse-requirements")
+    if a.onboard_site and (not a.reuse_requirements or not a.compare_membership or a.retry_blocked):
+        p.error("--onboard-site requires --reuse-requirements and --compare-membership without a retry")
     if a.reuse_requirements:
         if not (a.baseline or a.assemble):
             p.error("--reuse-requirements requires --baseline or --assemble")
-        if a.compare_membership or a.expect or a.expect_site or a.require_pinned or a.min_free_slots is not None:
-            p.error("--reuse-requirements cannot be combined with --compare-membership or explicit requirements")
+        if a.compare_membership and not a.onboard_site:
+            p.error("membership comparison with saved checks requires --onboard-site for each new site")
+        if a.expect or a.expect_site or a.require_pinned or a.min_free_slots is not None:
+            p.error("--reuse-requirements cannot be combined with explicit requirements")
     if a.min_free_slots is None:
         a.min_free_slots = 0
     sites = {}
@@ -298,6 +309,16 @@ def main(argv=None):
             p.error(str(error))
     if baseline is not None:
         previous = {label for label, _ in baseline}
+        if a.refresh_sites or a.onboard_site:
+            if not summary or summary.get("omitted_targets"):
+                p.error("use a complete fleet baseline with saved checks")
+        if a.refresh_sites:
+            if not sites.keys() <= previous or len(previous) > 24:
+                p.error("refresh only known sites in a fleet of up to 24 sites")
+            refreshed = sorted(sites)
+            carried = sorted(previous - sites.keys())
+            sites.update(dict.fromkeys(carried))
+            captured = {**baseline, **captured}
         if a.baseline_subset:
             patches = {patch for _, patch in baseline}
             if summary is None or len(previous) > 24 or len(baseline) != len(previous) * len(patches):
@@ -319,6 +340,18 @@ def main(argv=None):
                 site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
             except ValueError as error:
                 p.error(f"cannot reuse baseline requirements: {error}")
+    if a.onboard_site:
+        if not site_profiles:
+            p.error("--onboard-site requires a baseline with saved profiles")
+        admitted = {}
+        for spec in a.onboard_site:
+            label, _, profile = spec.partition("=")
+            if label not in added or label in admitted or profile not in PROFILES:
+                p.error("each --onboard-site must name a unique new site and known profile")
+            admitted[label] = profile
+        if set(admitted) != set(added):
+            p.error("provide --onboard-site for every added site")
+        site_profiles.update(admitted)
     if a.retry_blocked:
         if summary.get("omitted_targets"):
             p.error("retry from the full baseline, not a previous subset")
@@ -362,6 +395,8 @@ def main(argv=None):
         summary["inspection_source"] = "saved-report"
     if a.rename_site:
         summary["renamed_sites"] = renames
+    if a.refresh_sites:
+        summary.update(refreshed_sites=refreshed, carried_sites=carried)
     if a.retry_blocked:
         summary["retried_sites"] = sorted(sites)
     if a.baseline_subset or a.retry_blocked:
@@ -391,6 +426,9 @@ def main(argv=None):
         if a.rename_site:
             for old, new in renames.items():
                 print(f"renamed_site={old}->{new}")
+        if a.refresh_sites:
+            print("refreshed_sites=" + ",".join(refreshed))
+            print("carried_sites=" + (",".join(carried) or "(none)"))
         if a.retry_blocked:
             print("retried_sites=" + ",".join(summary["retried_sites"]))
         if a.baseline_subset or a.retry_blocked:
