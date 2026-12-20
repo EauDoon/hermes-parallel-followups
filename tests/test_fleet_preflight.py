@@ -9,6 +9,55 @@ import unittest
 
 from test_installer_status import DEBOUNCE, ROUTER, ROOT, unpatched
 
+class SavedSitePlanningTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.report = Path(temp.name) / "sites.json"
+        self.rows = [
+            dict(label=site, patch=patch, state="CURRENT", sha256="a"*64, source="matched",
+                 free_slots=dict(backup_slots=8, reverse_slots=8, upgrade_slots=8), reasons=[])
+            for site in ("A", "B", "C") for patch in ("debounce", "router")
+        ]
+        self.rows[0]["free_slots"]["backup_slots"] = 2
+        self.rows[2]["free_slots"]["reverse_slots"] = 4
+        self.rows[4]["source"] = self.rows[5]["source"] = "different"
+
+    def review(self, *args, code=1):
+        data = dict(format="hermes.fleet-preflight/v1", summary={"targets": len(self.rows)}, targets=self.rows)
+        self.report.write_text(json.dumps(data), encoding="utf-8")
+        result = subprocess.run([sys.executable, str(ROOT / "tools/fleet_preflight.py"), "--assemble",
+                                 "--current-report", str(self.report), "--expect", "parallel", "--require-pinned",
+                                 "--min-free-slots", "3", "--format", "json", *args], capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        if code == 2:
+            self.assertFalse(result.stdout)
+            return
+        return json.loads(result.stdout)
+
+    def test_site_groups_are_distinct_from_target_counts(self):
+        result = self.review("--site-summary")
+        self.assertEqual(result["summary"]["blocked"], 3)
+        self.assertEqual(result["summary"]["site_summary"], {"blocked": ["A", "C"], "clear": ["B"], "unknown": []})
+        self.review("--site-summary", "--patch", "router", code=2)
+        self.rows[1].update(state="UNAVAILABLE", free_slots={}, sha256=None)
+        missing = self.review("--site-summary", "--reserve-sensitivity")["summary"]
+        self.assertEqual(missing["site_summary"]["unknown"], ["A"])
+        self.assertIsNone(missing["reserve_sensitivity"][3]["total_shortfall"])
+
+    def test_alternative_reserves_preserve_active_checks_and_pinning(self):
+        base = self.review("--capacity-plan")
+        result = self.review("--capacity-plan", "--reserve-sensitivity")
+        self.assertEqual(result["targets"], base["targets"])
+        choices = result["summary"].pop("reserve_sensitivity")
+        self.assertEqual(result, base)
+        self.assertEqual(choices[2]["clear"], ["A", "B"])
+        self.assertEqual(choices[3], {"minimum": 3, "clear": ["B"], "total_shortfall": 1})
+        self.assertEqual(choices[5], {"minimum": 5, "clear": [], "total_shortfall": 4})
+        self.rows[0]["state"] = "UNPATCHED"
+        self.assertEqual(self.review("--reserve-sensitivity")["summary"]["reserve_sensitivity"][2]["clear"], ["B"])
+
+
 class FleetTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
