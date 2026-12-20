@@ -22,7 +22,12 @@ DEFAULT_PATCH = os.path.join(HERE, os.pardir, "patches",
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("patch", nargs="?", default=DEFAULT_PATCH)
 parser.add_argument("--db", help="read-only SQLite transcript; prints aggregate counts only")
+sys.path.insert(0, str(Path(HERE).parent / "tools"))
+from transcript_report import print_report, transcript_options, transcript_report, validate_options
+
+transcript_options(parser)
 args = parser.parse_args()
+validate_options(parser, args)
 db_path = args.db
 patch_path = args.patch
 
@@ -40,8 +45,9 @@ if block is None:
 ns = {"re": re}
 exec("class _T:\n" + block, ns)          # noqa: S102 - testing shipped source
 classify = ns["_T"]._classify_busy_followup
-print("classifier loaded from %s (MIN_CHARS=%d)"
-      % (os.path.basename(patch_path), ns["_T"]._OVR_MIN_CHARS))
+if not args.report_json:
+    print("classifier loaded from %s (MIN_CHARS=%d)"
+          % (os.path.basename(patch_path), ns["_T"]._OVR_MIN_CHARS))
 
 # --- labelled cases --------------------------------------------------------
 # MUST_BG: self-contained, safe for an agent with no conversation history.
@@ -255,37 +261,29 @@ for m in MUST_Q:
     if classify(m):
         fails.append(("EXPECTED queued, got background", m))
 
-print("\n=== REGRESSION SUITE: %d cases ===" % (len(MUST_BG) + len(MUST_Q)))
-if fails:
-    print("  FAILURES: %d" % len(fails))
-    for why, m in fails:
-        print("   ! %-34s %s" % (why, m[:60]))
-else:
-    print("  ALL PASS")
+if not args.report_json:
+    print("\n=== REGRESSION SUITE: %d cases ===" % (len(MUST_BG) + len(MUST_Q)))
+    if fails:
+        print("  FAILURES: %d" % len(fails))
+        for why, m in fails:
+            print("   ! %-34s %s" % (why, m[:60]))
+    else:
+        print("  ALL PASS")
 
-# --- optional: scan your own transcript ------------------------------------
+ok = not fails
 if db_path:
+    import json
     import sqlite3
-    from contextlib import closing
-    n = ind = 0
     try:
-        # URI escaping handles spaces, # and ? without changing the path.
-        # mode=ro refuses missing files instead of creating an empty database.
-        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
-            connection.execute("PRAGMA query_only=ON")
-            for (content,) in connection.execute(
-                    "select content from messages where role=?", ("user",)):
-                if isinstance(content, str) and content.strip():
-                    n += 1
-                    ind += bool(classify(content))
-    except (OSError, sqlite3.Error):
-        print("ERROR: cannot read a transcript with messages(role, content); no data was modified")
+        report = transcript_report(args, classify)
+    except (OSError, sqlite3.Error, ValueError):
+        print("ERROR: cannot read a transcript with messages(role, content); no data was modified", file=sys.stderr if args.report_json else sys.stdout)
         sys.exit(2)
-    denominator = n or 1
-    print("\n=== YOUR TRANSCRIPT: n=%d ===" % n)
-    print("  -> background (independent): %d (%.1f%%)" % (ind, 100 * ind / denominator))
-    print("  -> stay queued (dependent) : %d (%.1f%%)" % (n - ind, 100 * (n - ind) / denominator))
-    print("  (counts only; no message content is printed or stored)")
+    ok = ok and report["ok"]
+    if args.report_json:
+        report.update(ok=ok, regression_failures=len(fails))
+        print(json.dumps(report, sort_keys=True))
+    else:
+        print_report(report)
 
-sys.exit(1 if fails else 0)
+sys.exit(0 if ok else 1)

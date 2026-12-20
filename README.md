@@ -268,6 +268,28 @@ For a rollout, supply a manifest and stationary, offline copies of every checkou
 
 Checksums bind observed bytes, not operator identity, custody, timing or runtime behavior. Save a trusted plan ID separately; use fresh copies for decisions about present state.
 
+## Review a transcript sample offline
+
+Use a local SQLite copy with `messages(role, content)`. The scanner opens it
+read-only, streams user rows and reports aggregate counts. It never prints
+the transcript text. Use synthetic samples for shared reports.
+
+```sh
+python3 tests/test_classifier.py --db current.db --min-usable 100 --report-json
+python3 tests/test_classifier.py --db current.db --baseline-db prior.db --max-shift-points 5
+```
+
+A usable row contains nonblank text. Repeats count separately. The minimum
+applies to each supplied capture. Counts distinguish blanks and nontext values.
+The signed shift in percentage points is the current background share minus
+the baseline share, computed from usable rows. The optional limit checks its
+absolute value before rounding. A missing denominator gives an unknown shift
+and fails a requested limit. A change in mix alone cannot measure accuracy.
+
+Exit 1 preserves the report for a missed threshold or a classifier regression.
+An invalid option or unreadable database exits 2. Omit the extra options for
+the original single-file summary.
+
 ## Checks
 
 ```bash

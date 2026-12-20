@@ -1,6 +1,8 @@
 """The optional transcript workflow must not create or alter user databases."""
 from pathlib import Path
+import json
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,49 @@ def scan(path):
 
 
 class TranscriptScanTests(unittest.TestCase):
+    def transcript(self, root, name, messages):
+        path = Path(root) / name
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE messages(role, content)")
+            db.executemany("INSERT INTO messages VALUES (?, ?)", [("user", m) for m in messages])
+            db.execute("INSERT INTO messages VALUES ('assistant', 'not-a-user')")
+            db.commit()
+        return path
+
+    def report(self, path, *args, code=0):
+        result = subprocess.run([sys.executable, str(SCANNER), "--db", str(path), "--report-json", *args],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertNotIn("secret-marker", result.stdout + result.stderr)
+        return json.loads(result.stdout) if code != 2 else None
+
+    def test_coverage_distinguishes_blanks_and_nontext_and_gates_the_usable_sample(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = self.transcript(td, "data.db", ["also secret-marker", "  ", None, 42, "also secret-marker"])
+            original = path.read_bytes()
+            result = self.report(path, "--min-usable", "2")
+            self.assertTrue(result["minimum_met"])
+            self.assertEqual(result["current"], dict(user_rows=5, usable=2, blank=1, nontext=2,
+                                                     queued=2, background=0))
+            self.assertFalse(self.report(path, "--min-usable", "3", code=1)["ok"])
+            self.report(path, "--min-usable", "0", code=2)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_shift_limits_use_exact_fractions_and_require_two_denominators(self):
+        with tempfile.TemporaryDirectory() as td:
+            bg, queued = "what is the population of Ulaanbaatar today", "also secret-marker"
+            prior = self.transcript(td, "prior #.db", [bg, queued, queued])
+            now = self.transcript(td, "now.db", [bg, bg, queued])
+            empty = self.transcript(td, "empty.db", [])
+            args = ["--baseline-db", str(prior), "--max-shift-points"]
+            result = self.report(now, *args, "33.33", code=1)
+            self.assertFalse(result["within_limit"])
+            self.assertEqual(result["shift_points"], 33.333333)
+            self.assertTrue(self.report(now, *args, "33.34")["within_limit"])
+            self.assertIsNone(self.report(empty, *args, "100", code=1)["shift_points"])
+            self.report(now, "--max-shift-points", "5", code=2)
+            self.report(now, *args, "-1", code=2)
+
     def test_streamed_counts_preserve_source_and_do_not_print_messages(self):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "transcript #100%.db"

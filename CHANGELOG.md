@@ -16,6 +16,7 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Review usable transcript coverage and compare aggregate background shares across two local captures.
 - Detect changes to saved profiles, source pin requirements and recovery reserves even when observations match.
 - Show each site's patch differences from every profile, including ties and unavailable inspections.
 - Compare explicitly retired sites while preserving the remaining fleet checks.
