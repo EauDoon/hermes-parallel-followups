@@ -58,6 +58,56 @@ class SavedSitePlanningTests(unittest.TestCase):
         self.assertEqual(self.review("--reserve-sensitivity")["summary"]["reserve_sensitivity"][2]["clear"], ["B"])
 
 
+class CheckpointReviewTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.first = self.save("first")
+        self.last = self.save("last")
+
+    def save(self, name, count=4, identifier="a", omit=False):
+        row = dict(label="east", patch="router", state="CURRENT", source="matched", sha256=identifier * 64,
+                   free_slots=dict(backup_slots=count, reverse_slots=8, upgrade_slots=8))
+        if identifier == "":
+            row.update(state="UNAVAILABLE", sha256=None, free_slots={})
+        summary = dict(targets=1, inspection_requirements=dict(min_free_slots=3, require_pinned=True))
+        if omit:
+            summary["omitted_targets"] = 1
+        path = self.root / name
+        path.write_text(json.dumps(dict(format="hermes.fleet-preflight/v1", summary=summary, targets=[row])),
+                        encoding="utf-8")
+        return path
+
+    def review(self, *middle, code=0):
+        args = [sys.executable, str(ROOT / "tools/fleet_preflight.py"), "--baseline", str(self.first),
+                "--current-report", str(self.last), "--patch", "router", "--reuse-requirements", "--format", "json"]
+        for path in middle:
+            args.extend(["--checkpoint", str(path)])
+        result = subprocess.run(args, text=True, capture_output=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+        if code == 2:
+            self.assertFalse(result.stdout)
+            return
+        return json.loads(result.stdout)["summary"]
+
+    def test_temporary_failure_and_independent_file_reversion(self):
+        summary = self.review(self.save("dip", 2), self.save("new", 3, "b"))
+        self.assertEqual((summary["changed"], summary["blocked"]), (0, 0))
+        history = summary["history"]
+        first, second = history["inspection_events"]
+        self.assertEqual((first["step"], first["introduced"]), (1, ["recovery-capacity"]))
+        self.assertEqual((second["step"], second["resolved"]), (2, ["recovery-capacity"]))
+        self.assertEqual([(r["step"], r["returned_to_baseline"]) for r in history["digest_events"]],
+                         [(2, False), (3, True)])
+
+    def test_gap_breaks_pairing_and_incomplete_reports_are_refused(self):
+        history = self.review(self.save("new", identifier="b"), self.save("gap", identifier=""))["history"]
+        self.assertEqual(len(history["digest_events"]), 1)
+        self.assertEqual(history["gaps"], [{"step": 2, "label": "east", "patch": "router"}])
+        self.review(self.save("partial", omit=True), code=2)
+
+
 class FleetTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
