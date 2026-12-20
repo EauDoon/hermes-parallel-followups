@@ -1,5 +1,6 @@
 """Aggregate-only busy-routing statistics over local SQLite transcripts."""
 import argparse
+import json
 from contextlib import closing
 from fractions import Fraction
 from pathlib import Path
@@ -96,3 +97,82 @@ def print_report(report):
     if "minimum_met" in report:
         print("  min_usable={min_usable} minimum_met={minimum_met}".format(**report))
     print("  (counts only; no message content is printed or stored)")
+
+
+_FIELDS = ("user_rows", "usable", "blank", "nontext", "background", "queued")
+
+
+def _read_sites(inputs):
+    sites, failed, seen = {}, [], set()
+    for label, filename in inputs:
+        if not label.strip() or label in sites:
+            raise ValueError("expected unique, nonblank site labels per snapshot")
+        path = Path(filename)
+        stat = path.stat()
+        identity = stat.st_dev, stat.st_ino
+        if identity in seen:
+            raise ValueError("repeated file in one snapshot")
+        seen.add(identity)
+        report = json.loads(path.read_text(encoding="utf-8"))
+        row = report.get("current") if isinstance(report, dict) else None
+        if (not isinstance(row, dict) or type(report.get("ok")) is not bool
+                or any(type(row.get(k)) is not int or row[k] < 0 for k in _FIELDS)
+                or row["queued"] + row["background"] != row["usable"]
+                or row["usable"] + row["blank"] + row["nontext"] != row["user_rows"]):
+            raise ValueError("inconsistent saved scan")
+        sites[label] = {k: row[k] for k in _FIELDS}
+        if not report["ok"]:
+            failed.append(label)
+    return sites, sorted(failed)
+
+
+def _pool(sites):
+    totals = {k: sum(row[k] for row in sites.values()) for k in _FIELDS}
+    totals["sites"] = len(sites)
+    totals["background_percent"] = (
+        round(float(Fraction(100 * totals["background"], totals["usable"])), 6)
+        if totals["usable"] else None
+    )
+    return totals
+
+
+def fleet_report(current, prior):
+    sites, failed = _read_sites(current)
+    errors = {"current": failed} if failed else {}
+    report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
+    if prior:
+        previous, failed = _read_sites(prior)
+        if failed:
+            errors["prior"] = failed
+        changes = {}
+        shift = {}
+        for label in sorted(sites.keys() & previous.keys()):
+            a, b = previous[label], sites[label]
+            changes[label] = b["queued"] - a["queued"]
+            shift[label] = None
+            if a["usable"] and b["usable"]:
+                delta = Fraction(b["queued"], b["usable"]) - Fraction(a["queued"], a["usable"])
+                shift[label] = round(float(100 * delta), 6)
+        report.update(prior=_pool(previous), prior_sites=previous, queue_changes=changes,
+                      queue_shift_points=shift, increased=[k for k in changes if changes[k] > 0],
+                      added=sorted(sites.keys() - previous.keys()),
+                      removed=sorted(previous.keys() - sites.keys()))
+    report["ok"] = not errors
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Pool disjoint saved transcript scans by site")
+    parser.add_argument("--site", action="append", nargs=2, required=True, metavar=("LABEL", "REPORT"))
+    parser.add_argument("--prior", action="append", nargs=2, metavar=("LABEL", "REPORT"))
+    args = parser.parse_args()
+    try:
+        result = fleet_report(args.site, args.prior)
+    except (ValueError, OSError, RecursionError):
+        parser.error("expected readable scan JSON with consistent counts and distinct labels and files per snapshot")
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
