@@ -223,6 +223,41 @@ def inspection_change(prior, reasons, patch, profile, pinned, minimum):
             "resolved": [r for r in before if r not in reasons]}
 
 
+def checkpoint_history(baseline, paths, current, profiles, default, pinned, minimum):
+    """Use the active inspection rules for every ordered observation."""
+    def reasons(key, row):
+        label, patch = key
+        return inspection_reasons(row, patch, profiles.get(label, default), pinned, minimum)
+
+    events, changes, gaps = [], [], []
+    previous = None
+    series = [baseline]
+    for path in paths:
+        rows, footer = read_baseline(path)
+        if not footer or footer.get("omitted_targets") or rows.keys() != baseline.keys():
+            raise ValueError("expected the complete baseline targets at each checkpoint")
+        series.append(rows)
+    series.append(current)
+    for step, snapshot in enumerate(series):
+        for key in sorted(baseline):
+            row = snapshot[key]
+            ident = dict(step=step, label=key[0], patch=key[1])
+            if row["state"] == "UNAVAILABLE":
+                gaps.append(ident)
+            if previous is None:
+                continue
+            prior = previous[key]
+            old, new = reasons(key, prior), reasons(key, row)
+            if old != new:
+                events.append(dict(ident, introduced=[r for r in new if r not in old],
+                                   resolved=[r for r in old if r not in new]))
+            if row["sha256"] and prior["sha256"] and row["sha256"] != prior["sha256"]:
+                original = baseline[key]["sha256"]
+                changes.append(dict(ident, returned_to_baseline=None if not original else original == row["sha256"]))
+        previous = snapshot
+    return dict(steps=len(series), inspection_events=events, digest_events=changes, gaps=gaps)
+
+
 def capacity_plan(rows, minimum):
     """Keep deficits local to each target. Missing inspections have no numeric estimate."""
     totals = dict.fromkeys(SLOTS, 0)
@@ -285,6 +320,8 @@ def planning_columns(row):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
+    p.add_argument("--checkpoint", type=Path, action="append", default=[],
+                   help="include an ordered saved capture between the baseline and current report (up to four)")
     p.add_argument("--current-report", type=Path, action="append",
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
     p.add_argument("--check-requirements", action="store_true",
@@ -336,6 +373,9 @@ def main(argv=None):
     a = p.parse_args(argv)
     if (a.site_summary or a.reserve_sensitivity) and (not a.current_report or a.patch != "both"):
         p.error("site planning requires --current-report and both patches")
+    if a.checkpoint and (len(a.checkpoint) > 4 or not a.baseline or not a.current_report or a.baseline_subset
+                         or a.compare_membership or a.rename_site or a.refresh_sites):
+        p.error("use up to four checkpoints with a baseline and matching current reports")
     if a.profile_fit and a.patch != "both":
         p.error("--profile-fit requires both patches")
     if a.check_requirements and (not a.baseline or not a.current_report or not a.reuse_requirements
@@ -543,9 +583,19 @@ def main(argv=None):
                 }
             if profile:
                 rows[-1].update(expected_profile=profile, expected_state=PROFILES[profile][name])
+    baseline_summary = summary
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if a.checkpoint:
+        if not baseline_summary or baseline_summary.get("omitted_targets") or any(
+                not footer or footer.get("omitted_targets") for _, footer in parts):
+            p.error("checkpoint comparisons require complete reports")
+        try:
+            summary["history"] = checkpoint_history(baseline, a.checkpoint, captured, site_profiles,
+                                                    a.expect, a.require_pinned, a.min_free_slots)
+        except (OSError, ValueError, TypeError, RecursionError, KeyError):
+            p.error("expected readable checkpoint reports with matching target sets and complete summaries")
     if a.check_requirements:
         summary["requirement_changes"] = policy_changes
     if a.site_summary:
@@ -606,6 +656,10 @@ def main(argv=None):
                     print(field + "={before}->{after}".format(**policy_changes[field]))
             for label, change in policy_changes.get("profiles", {}).items():
                 print(f"site={label} profile={change['before']}->{change['after']}")
+        if a.checkpoint:
+            for category in ("inspection_events", "digest_events", "gaps"):
+                for event in summary["history"][category]:
+                    print(category, *(f"{key}={value}" for key, value in event.items()))
         if a.site_summary:
             for status, labels in summary["site_summary"].items():
                 print("site_summary", status + "=" + (",".join(labels) or "(none)"))
