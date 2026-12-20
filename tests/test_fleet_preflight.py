@@ -145,6 +145,40 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(repeated.returncode, 1)
         self.assertEqual(json.loads(repeated.stdout)['summary']['changed'], 0)
 
+    def test_plan_shortfall_and_keep_missing_capacity_unknown(self):
+        self.base.with_name('base.py.bak-pre-debouncefifo').write_bytes(b'old')
+        args = ('--capacity-plan', '--min-free-slots', '8')
+        result = self.run_cli(*args, '--format', 'json')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        plan = report['summary']['capacity_plan']
+        self.assertEqual(plan['known_shortfall'], dict(backup_slots=1, upgrade_slots=0, reverse_slots=0))
+        self.assertEqual(plan['total_shortfall'], 1)
+        self.assertEqual(report['targets'][0]['slot_shortfall'], plan['known_shortfall'])
+        (self.root / 'gateway/run.py').rename(self.root / 'archived')
+        partial = json.loads(self.run_cli(*args, '--format', 'json').stdout)
+        self.assertIsNone(partial['targets'][1]['slot_shortfall'])
+        self.assertEqual(partial['summary']['capacity_plan'], dict(plan, unknown_targets=1, total_shortfall=None))
+        self.assertEqual(self.run_cli('--capacity-plan').returncode, 2)
+
+    def test_inspection_changes_apply_current_minimum_and_ignore_drift_for_clearance(self):
+        saved = self.root / 'prior.json'
+        backup = self.base.with_name('base.py.bak-pre-debouncefifo')
+        backup.write_bytes(b'old')
+        saved.write_text(self.run_cli('--min-free-slots', '7', '--format', 'json').stdout, encoding='utf-8')
+        backup.rename(self.root / 'archived')
+        args = ('--inspection-changes', '--baseline', str(saved), '--min-free-slots', '8', '--fail-on-drift')
+        result = self.run_cli(*args, '--format', 'jsonl')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        first, second, footer = map(json.loads, result.stdout.splitlines())
+        self.assertEqual(first['target']['inspection_change'],
+                         dict(status='cleared', introduced=[], resolved=['recovery-capacity']))
+        self.assertEqual(first['target']['reasons'], ['baseline-drift'])
+        self.assertEqual(second['target']['inspection_change']['status'], 'still-clear')
+        self.assertEqual(footer['summary']['inspection_changes']['cleared'], 1)
+        self.assertIn('resolved=recovery-capacity', self.run_cli(*args).stdout)
+        self.assertEqual(self.run_cli('--inspection-changes').returncode, 2)
+
     def test_compare_saved_reports_recomputes_gates_without_checkouts(self):
         previous, later = self.root / 'before.json', self.root / 'after.jsonl'
         previous.write_text(self.run_cli('--expect', 'base', '--min-free-slots', '8',

@@ -176,6 +176,49 @@ def inspection_reasons(row, patch, profile, pinned, minimum):
     return reasons
 
 
+def inspection_change(prior, reasons, patch, profile, pinned, minimum):
+    """Apply today's inspection rules on both sides before adding any drift gate."""
+    if prior is None:
+        return None
+    before = inspection_reasons(prior, patch, profile, pinned, minimum)
+    if before:
+        status = "still-blocked" if reasons else "cleared"
+    else:
+        status = "newly-blocked" if reasons else "still-clear"
+    return {"status": status, "introduced": [r for r in reasons if r not in before],
+            "resolved": [r for r in before if r not in reasons]}
+
+
+def capacity_plan(rows, minimum):
+    """Keep deficits local to each target. Missing inspections have no numeric estimate."""
+    totals = dict.fromkeys(SLOTS, 0)
+    unknown = 0
+    for row in rows:
+        if not row["free_slots"]:
+            unknown += 1
+            row["slot_shortfall"] = None
+            continue
+        shortfall = {k: max(0, minimum - row["free_slots"][k]) for k in SLOTS}
+        row["slot_shortfall"] = shortfall
+        for family, count in shortfall.items():
+            totals[family] += count
+    return {"known_shortfall": totals, "unknown_targets": unknown,
+            "total_shortfall": None if unknown else sum(totals.values())}
+
+
+def planning_columns(row):
+    if "slot_shortfall" in row:
+        slots = row["slot_shortfall"]
+        yield "shortfall=" + ("unknown" if slots is None else ",".join(f"{k}:{v}" for k, v in slots.items()))
+    if "inspection_change" in row:
+        change = row["inspection_change"]
+        yield "inspection=" + (change["status"] if change else "no-prior")
+        if change:
+            for key in ("introduced", "resolved"):
+                if change[key]:
+                    yield key + "=" + ",".join(change[key])
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
@@ -206,6 +249,10 @@ def main(argv=None):
                    help="recheck only specified labels and patches from a complete saved fleet")
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
+    p.add_argument("--capacity-plan", action="store_true",
+                   help="calculate deficits against a positive explicit or reused free-slot minimum")
+    p.add_argument("--inspection-changes", action="store_true",
+                   help="compare inspection failures to a baseline using the same requirements")
     p.add_argument("--fail-on-drift", action="store_true")
     p.add_argument("--jobs", type=int, choices=range(1, 5),
                    help="inspect up to this many checkout targets at once (default: 1)")
@@ -232,6 +279,8 @@ def main(argv=None):
         p.error("--baseline-subset requires --baseline and excludes --compare-membership")
     if a.compare_membership and not a.baseline:
         p.error("--compare-membership requires --baseline")
+    if a.inspection_changes and not a.baseline:
+        p.error("--inspection-changes requires --baseline")
     if a.rename_site and not a.baseline:
         p.error("--rename-site requires --baseline")
     if a.refresh_sites and (not a.current_report or not a.baseline or not a.reuse_requirements
@@ -340,6 +389,8 @@ def main(argv=None):
                 site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
             except ValueError as error:
                 p.error(f"cannot reuse baseline requirements: {error}")
+    if a.capacity_plan and not a.min_free_slots:
+        p.error("--capacity-plan requires a positive --min-free-slots or a saved minimum")
     if a.onboard_site:
         if not site_profiles:
             p.error("--onboard-site requires a baseline with saved profiles")
@@ -372,6 +423,9 @@ def main(argv=None):
             reasons = inspection_reasons(row, name, profile, a.require_pinned, a.min_free_slots)
             prior = baseline.get((label, name)) if baseline is not None else None
             changed = [] if prior is None else [field for field in row if row[field] != prior[field]]
+            if a.inspection_changes:
+                row["inspection_change"] = inspection_change(prior, reasons, name, profile,
+                                                             a.require_pinned, a.min_free_slots)
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
@@ -389,6 +443,12 @@ def main(argv=None):
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if a.capacity_plan:
+        summary["capacity_plan"] = capacity_plan(rows, a.min_free_slots)
+    if a.inspection_changes:
+        counts = collections.Counter(r["inspection_change"]["status"] for r in rows if r["inspection_change"])
+        summary["inspection_changes"] = {status: counts[status] for status in
+                                         ("newly-blocked", "cleared", "still-blocked", "still-clear")}
     if a.require_pinned or a.min_free_slots:
         summary["inspection_requirements"] = {"require_pinned": a.require_pinned, "min_free_slots": a.min_free_slots}
     if captured is not None:
@@ -421,8 +481,17 @@ def main(argv=None):
                   *(f"{family}={counts['before']}->{counts['after']}"
                     for family, counts in r.get("free_slot_changes", {}).items()),
                   *(["below_minimum=" + ",".join(below)] if below else []),
+                  *planning_columns(r),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if a.capacity_plan:
+            plan = summary["capacity_plan"]
+            total = plan["total_shortfall"]
+            print("known_shortfall=" + ",".join(f"{k}:{v}" for k, v in plan["known_shortfall"].items()),
+                  f"unknown_targets={plan['unknown_targets']}",
+                  "total_shortfall=" + ("unknown" if total is None else str(total)))
+        if a.inspection_changes:
+            print("inspection_changes=" + ",".join(f"{k}:{v}" for k, v in summary["inspection_changes"].items()))
         if a.rename_site:
             for old, new in renames.items():
                 print(f"renamed_site={old}->{new}")

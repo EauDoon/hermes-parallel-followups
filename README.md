@@ -105,6 +105,16 @@ python3 tools/fleet_preflight.py canary=/copies/canary control=/copies/control -
 
 Each target reports its expected profile and state for both uniform and mixed fleets. A report with a pin or recovery-capacity requirement also records the applied threshold in its summary. Pass a saved `--format json` or `--format jsonl` capture to `--baseline` to compare checkout state. Keep the final summary line when saving JSONL. The reader checks each saved report’s declared target count before comparing fleet membership. A changed inspection state shows both ends of the transition, for example `state=UNAVAILABLE->UNPATCHED`. JSON and JSONL include `state_change` with `before` and `after` only when the same label and patch had different states. When both inspections report capacity, the table shows each changed family as `backup_slots=8->7` or similar. JSON and JSONL expose these counts as `free_slot_changes` with `before` and `after` for each changed family. Missing inspections have no numeric delta. A failed profile or capacity check exits 1. For a capacity failure, `below_minimum=backup_slots:7,upgrade_slots:7` lists only the families below the threshold and their current free counts. This also works without a baseline or when counts have stayed the same. Use `--fail-on-drift` to make a change alone exit 1. Invalid captures exit 2. To require an explicit profile for every checkout, omit the default and repeat `--expect-site` for every label.
 
+For a recovery reserve, add `--capacity-plan --min-free-slots 3` or use a saved positive minimum with `--reuse-requirements`. Each target shows how many more slots it needs in each backup family. Spare slots on another target cannot offset a shortage. The summary gives the known deficits by family. A missing inspection leaves the overall total unknown. This is a planning count for the selected targets only. It changes no files and reserves no space.
+
+To separate inspection regressions from file changes, run
+
+```sh
+python3 tools/fleet_preflight.py --baseline prior.json --current-report current.jsonl --reuse-requirements --inspection-changes
+```
+
+The comparison applies the same active requirements to both observations and lists introduced and resolved reasons. It separates newly blocked targets, cleared targets and those that stayed blocked or clear. An added target has no prior observation and stays outside the paired counts. With `--fail-on-drift`, a corrected target can still fail the drift gate. Neither report option changes the exit rules.
+
 To repeat the same checks on fresh copies, save the original requirements with the inspection and add `--reuse-requirements` on the next run.
 
 ```sh

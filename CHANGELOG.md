@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Calculate recovery slot shortfalls per family and target, with unknown totals for incomplete inspections.
+- Compare inspection failures under the same requirements to identify newly blocked and cleared targets.
 - Admit new checkouts with explicit profiles while preserving the existing fleet checks.
 - Refresh selected sites from saved captures and recheck the full fleet with the carried observations identified.
 - Join complementary single-patch captures by site with `--join-patches`.
