@@ -290,6 +290,28 @@ Exit 1 preserves the report for a missed threshold or a classifier regression.
 An invalid option or unreadable database exits 2. Omit the extra options for
 the original single-file summary.
 
+### Review saved reports from several sites
+
+Save each scanner's `--report-json` output and combine disjoint captures offline.
+Only the `current` counts in each file enter the totals. Give each site a stable
+label. Omit both `--prior` options for a single snapshot.
+
+```sh
+python3 tools/transcript_report.py --site east east.json --site west west.json --prior west old-west.json --prior east old-east.json
+```
+
+The pooled background percentage weights each usable message equally. For
+sites present in both snapshots, `queue_changes` shows the signed change in
+queued **count**. `increased` names sites with more queued messages.
+`queue_shift_points` shows the change in queued **share** in percentage
+points, or null for a missing denominator. Added and removed sites appear
+separately. Compare like capture windows and classifier versions yourself.
+The files cannot establish that samples are disjoint or explain a change.
+
+A failed source check remains visible and sets exit 1. Unreadable reports,
+inconsistent counts, repeated labels or repeated files within one snapshot
+give exit 2 without a partial report.
+
 ## Checks
 
 ```bash
