@@ -58,6 +58,52 @@ class SavedSitePlanningTests(unittest.TestCase):
         self.assertEqual(self.review("--reserve-sensitivity")["summary"]["reserve_sensitivity"][2]["clear"], ["B"])
 
 
+class TargetRefreshTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.save("base", [("router", 1), ("debounce", 5)])
+        self.save("router", [("router", 5)])
+        self.save("debounce", [("debounce", 6)])
+
+    def save(self, name, values):
+        rows = [dict(label="east", patch=patch, state="CURRENT", source="matched", sha256="a" * 64,
+                     free_slots=dict(backup_slots=count, reverse_slots=8, upgrade_slots=8))
+                for patch, count in values]
+        summary = dict(targets=len(rows), inspection_requirements=dict(min_free_slots=3, require_pinned=True))
+        data = dict(format="hermes.fleet-preflight/v1", summary=summary, targets=rows)
+        (self.root / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def compare(self, *extra, baseline="base", capture="router", code=0):
+        args = [sys.executable, str(ROOT / "tools/fleet_preflight.py"), "--baseline", baseline,
+                "--current-report", capture, "--reuse-requirements", "--refresh-targets", "--format", "json"]
+        r = subprocess.run([*args, *extra], capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(r.returncode, code, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        if code == 2:
+            self.assertFalse(r.stdout)
+            return
+        return json.loads(r.stdout)
+
+    def test_partial_replacement_rechecks_unsupplied_targets(self):
+        incomplete = self.compare(capture="debounce", code=1)
+        self.assertEqual(incomplete["summary"]["blocked"], 1)
+        self.assertEqual(incomplete["summary"]["target_refresh"]["carried"], ["east/router"])
+        complete = self.compare("--current-report", "debounce")
+        self.assertEqual(complete["summary"]["blocked"], 0)
+        self.compare("--current-report", "router", code=2)
+
+    def test_required_observation_is_round_specific(self):
+        first = self.compare("--require-refreshed", "east/router")
+        (self.root / "combined").write_text(json.dumps(first), encoding="utf-8")
+        again = self.compare("--require-refreshed", "east/router", baseline="combined", capture="debounce", code=1)
+        self.assertEqual(again["summary"]["target_refresh"]["missing"], ["east/router"])
+        self.assertEqual(next(r for r in again["targets"] if r["patch"] == "router")["reasons"], ["not-refreshed"])
+        self.compare(capture="combined", code=2)
+        self.compare("--require-refreshed", "missing/router", code=2)
+
+
 class CheckpointReviewTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
