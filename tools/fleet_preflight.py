@@ -148,6 +148,40 @@ def combine_requirements(parts):
     return profiles, pinned, minimum
 
 
+def requirement_changes(baseline, current):
+    """Compare saved policies separately from observations checked under the baseline."""
+    old, old_pin, old_min = baseline
+    new, new_pin, new_min = current
+    changes = {}
+    if old_pin != new_pin:
+        changes["require_pinned"] = {"before": old_pin, "after": new_pin}
+    if old_min != new_min:
+        changes["min_free_slots"] = {"before": old_min, "after": new_min}
+    profiles = {label: {"before": old.get(label), "after": new.get(label)}
+                for label in sorted(old.keys() | new.keys()) if old.get(label) != new.get(label)}
+    if profiles:
+        changes["profiles"] = profiles
+    return changes
+
+
+def profile_fit(rows):
+    """Show patch differences for each profile, retaining all ties."""
+    pairs = {}
+    for row in rows:
+        pairs.setdefault(row["label"], {})[row["patch"]] = row["state"]
+    result = {}
+    for label, states in pairs.items():
+        if "UNAVAILABLE" in states.values():
+            result[label] = None
+            continue
+        differences = {name: [patch for patch, state in profile.items() if states[patch] != state]
+                       for name, profile in PROFILES.items()}
+        minimum = min(map(len, differences.values()))
+        result[label] = {"differences": differences,
+                         "closest": [name for name, diff in differences.items() if len(diff) == minimum]}
+    return result
+
+
 def map_labels(baseline, sites, specs):
     """Only pair an absent old label with a genuinely new one."""
     previous = {label for label, _ in baseline}
@@ -224,6 +258,10 @@ def main(argv=None):
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
     p.add_argument("--current-report", type=Path, action="append",
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
+    p.add_argument("--check-requirements", action="store_true",
+                   help="fail on changed requirements in saved reports while applying the baseline checks")
+    p.add_argument("--profile-fit", action="store_true",
+                   help="show the nearest profiles by patch state without changing the active checks")
     p.add_argument("--extract-patch", action="store_true",
                    help="assemble one selected patch from complete two-patch reports")
     p.add_argument("--retire-site", action="append", default=[], metavar="LABEL",
@@ -263,6 +301,12 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.profile_fit and a.patch != "both":
+        p.error("--profile-fit requires both patches")
+    if a.check_requirements and (not a.baseline or not a.current_report or not a.reuse_requirements
+                                 or a.compare_membership or a.baseline_subset or a.refresh_sites or a.rename_site):
+        p.error("--check-requirements requires --baseline, --current-report and --reuse-requirements "
+                "for the same complete selection")
     if a.extract_patch and (not a.assemble or a.patch == "both" or a.join_patches):
         p.error("--extract-patch requires --assemble and a single --patch without --join-patches")
     if a.retire_site and (not a.compare_membership or not a.reuse_requirements or a.retry_blocked):
@@ -405,6 +449,14 @@ def main(argv=None):
                 site_profiles, a.require_pinned, a.min_free_slots = saved_requirements(baseline, summary)
             except ValueError as error:
                 p.error(f"cannot reuse baseline requirements: {error}")
+    if a.check_requirements:
+        if summary.get("omitted_targets") or any(footer.get("omitted_targets") for _, footer in parts):
+            p.error("--check-requirements needs complete reports without omitted targets")
+        try:
+            policy_changes = requirement_changes((site_profiles, a.require_pinned, a.min_free_slots),
+                                                  combine_requirements(parts))
+        except ValueError as error:
+            p.error(f"cannot compare saved requirements: {error}")
     if a.capacity_plan and not a.min_free_slots:
         p.error("--capacity-plan requires a positive --min-free-slots or a saved minimum")
     if a.onboard_site:
@@ -459,6 +511,10 @@ def main(argv=None):
     summary = {"targets": len(rows), "blocked": sum(bool(r["reasons"]) for r in rows),
                "changed": sum(bool(r["changed"]) for r in rows),
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
+    if a.check_requirements:
+        summary["requirement_changes"] = policy_changes
+    if a.profile_fit:
+        summary["profile_fit"] = profile_fit(rows)
     if a.capacity_plan:
         summary["capacity_plan"] = capacity_plan(rows, a.min_free_slots)
     if a.inspection_changes:
@@ -504,6 +560,20 @@ def main(argv=None):
                   *planning_columns(r),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if a.check_requirements:
+            print("requirement_gate=" + ("failed" if policy_changes else "passed"))
+            for field in ("require_pinned", "min_free_slots"):
+                if field in policy_changes:
+                    print(field + "={before}->{after}".format(**policy_changes[field]))
+            for label, change in policy_changes.get("profiles", {}).items():
+                print(f"site={label} profile={change['before']}->{change['after']}")
+        if a.profile_fit:
+            for label, fit in summary["profile_fit"].items():
+                if fit is None:
+                    print(f"site={label} closest=unknown")
+                else:
+                    print(f"site={label} closest=" + ",".join(fit["closest"]),
+                          *(name + "=" + (",".join(diff) or "(none)") for name, diff in fit["differences"].items()))
         if a.extract_patch:
             print("extracted_patch={extracted_patch} excluded_patch_targets={excluded_patch_targets}".format(**summary))
         if a.retire_site:
@@ -532,7 +602,8 @@ def main(argv=None):
             for group in ("added", "removed", "common"):
                 print(f"{group}=" + (",".join(membership[group]) or "(none)"))
             print("membership_gate=" + ("baseline-drift" if membership["drift_gate_failed"] else "pass"))
-    return int(bool(summary["blocked"] or (membership and membership["drift_gate_failed"])))
+    return int(bool(summary["blocked"] or summary.get("requirement_changes")
+                    or (membership and membership["drift_gate_failed"])))
 
 
 if __name__ == "__main__":
