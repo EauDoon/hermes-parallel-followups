@@ -240,6 +240,35 @@ def capacity_plan(rows, minimum):
             "total_shortfall": None if unknown else sum(totals.values())}
 
 
+def site_summary(rows, pinned, minimum):
+    """Group paired inspections under one set of requirements, excluding drift."""
+    by_site = collections.defaultdict(list)
+    for row in rows:
+        by_site[row["label"]].append(row)
+    result = {"clear": [], "blocked": [], "unknown": []}
+    for label, pair in sorted(by_site.items()):
+        if any(row["state"] == "UNAVAILABLE" for row in pair):
+            status = "unknown"
+        elif any(inspection_reasons(row, row["patch"], row.get("expected_profile"), pinned, minimum)
+                 for row in pair):
+            status = "blocked"
+        else:
+            status = "clear"
+        result[status].append(label)
+    return result
+
+
+def reserve_sensitivity(rows, pinned):
+    """Keep non-capacity checks fixed and leave the active report untouched."""
+    options = []
+    for minimum in range(9):
+        sites = site_summary(rows, pinned, minimum)
+        plan = capacity_plan([dict(row) for row in rows], minimum)
+        options.append({"minimum": minimum, "clear": sites["clear"],
+                        "total_shortfall": plan["total_shortfall"]})
+    return options
+
+
 def planning_columns(row):
     if "slot_shortfall" in row:
         slots = row["slot_shortfall"]
@@ -291,6 +320,10 @@ def main(argv=None):
                    help="recheck only specified labels and patches from a complete saved fleet")
     p.add_argument("--compare-membership", action="store_true",
                    help="compare a changed set of checkout labels against a baseline with the same patch selection")
+    p.add_argument("--site-summary", action="store_true",
+                   help="group saved pairs by site under the active inspection checks")
+    p.add_argument("--reserve-sensitivity", action="store_true",
+                   help="compare site coverage and shortfalls at saved reserve levels 0 through 8")
     p.add_argument("--capacity-plan", action="store_true",
                    help="calculate deficits against a positive explicit or reused free-slot minimum")
     p.add_argument("--inspection-changes", action="store_true",
@@ -301,6 +334,8 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if (a.site_summary or a.reserve_sensitivity) and (not a.current_report or a.patch != "both"):
+        p.error("site planning requires --current-report and both patches")
     if a.profile_fit and a.patch != "both":
         p.error("--profile-fit requires both patches")
     if a.check_requirements and (not a.baseline or not a.current_report or not a.reuse_requirements
@@ -513,6 +548,10 @@ def main(argv=None):
                "states": dict(sorted(collections.Counter(r["state"] for r in rows).items()))}
     if a.check_requirements:
         summary["requirement_changes"] = policy_changes
+    if a.site_summary:
+        summary["site_summary"] = site_summary(rows, a.require_pinned, a.min_free_slots)
+    if a.reserve_sensitivity:
+        summary["reserve_sensitivity"] = reserve_sensitivity(rows, a.require_pinned)
     if a.profile_fit:
         summary["profile_fit"] = profile_fit(rows)
     if a.capacity_plan:
@@ -567,6 +606,14 @@ def main(argv=None):
                     print(field + "={before}->{after}".format(**policy_changes[field]))
             for label, change in policy_changes.get("profiles", {}).items():
                 print(f"site={label} profile={change['before']}->{change['after']}")
+        if a.site_summary:
+            for status, labels in summary["site_summary"].items():
+                print("site_summary", status + "=" + (",".join(labels) or "(none)"))
+        if a.reserve_sensitivity:
+            for option in summary["reserve_sensitivity"]:
+                total = option["total_shortfall"]
+                print("minimum=" + str(option["minimum"]), "clear=" + (",".join(option["clear"]) or "(none)"),
+                      "total_shortfall=" + ("unknown" if total is None else str(total)))
         if a.profile_fit:
             for label, fit in summary["profile_fit"].items():
                 if fit is None:
