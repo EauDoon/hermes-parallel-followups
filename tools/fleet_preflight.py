@@ -224,6 +224,10 @@ def main(argv=None):
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
     p.add_argument("--current-report", type=Path, action="append",
                    help="read a saved JSON or JSONL inspection; repeat for disjoint sites")
+    p.add_argument("--extract-patch", action="store_true",
+                   help="assemble one selected patch from complete two-patch reports")
+    p.add_argument("--retire-site", action="append", default=[], metavar="LABEL",
+                   help="declare every removal during membership comparison with reused checks")
     p.add_argument("--join-patches", action="store_true",
                    help="join complementary router-only and debounce-only saved captures by site")
     p.add_argument("--refresh-sites", action="store_true",
@@ -259,6 +263,10 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.extract_patch and (not a.assemble or a.patch == "both" or a.join_patches):
+        p.error("--extract-patch requires --assemble and a single --patch without --join-patches")
+    if a.retire_site and (not a.compare_membership or not a.reuse_requirements or a.retry_blocked):
+        p.error("--retire-site requires --compare-membership and --reuse-requirements without a retry")
     if a.join_patches and (not a.current_report or a.patch != "both"):
         p.error("--join-patches requires --current-report and both patches")
     if a.retry_blocked and (not a.checkouts or not a.baseline or not a.reuse_requirements
@@ -291,8 +299,8 @@ def main(argv=None):
     if a.reuse_requirements:
         if not (a.baseline or a.assemble):
             p.error("--reuse-requirements requires --baseline or --assemble")
-        if a.compare_membership and not a.onboard_site:
-            p.error("membership comparison with saved checks requires --onboard-site for each new site")
+        if a.compare_membership and not (a.onboard_site or a.retire_site):
+            p.error("use --onboard-site for additions or --retire-site for removals with saved checks")
         if a.expect or a.expect_site or a.require_pinned or a.min_free_slots is not None:
             p.error("--reuse-requirements cannot be combined with explicit requirements")
     if a.min_free_slots is None:
@@ -317,7 +325,10 @@ def main(argv=None):
             except (OSError, ValueError, TypeError, RecursionError):
                 p.error("cannot read a valid current fleet report")
             labels = {label for label, _ in part}
-            expected = {(label, target[0]) for label in labels for target in selected}
+            required = TARGETS if a.extract_patch else selected
+            expected = {(label, target[0]) for label in labels for target in required}
+            if a.extract_patch and part.keys() != expected:
+                p.error("--extract-patch requires both patches at every site")
             if a.join_patches:
                 if footer is None or not labels or len({patch for _, patch in part}) != 1:
                     p.error("each joined report must cover exactly one patch")
@@ -380,6 +391,11 @@ def main(argv=None):
                 p.error("baseline must contain the same patch selection for every previous label")
             added = sorted(sites.keys() - previous)
             removed = sorted(previous - sites.keys())
+            if a.retire_site:
+                if sorted(a.retire_site) != removed:
+                    p.error("declare each removed site exactly once with --retire-site")
+                if added and not a.onboard_site:
+                    p.error("provide --onboard-site for every added site")
             membership = {"added": added, "removed": removed, "common": sorted(previous & sites.keys()),
                           "drift_gate_failed": bool(a.fail_on_drift and (added or removed))}
         elif set(baseline) != {(label, t[0]) for label in sites for t in selected}:
@@ -461,6 +477,10 @@ def main(argv=None):
         summary["retried_sites"] = sorted(sites)
     if a.baseline_subset or a.retry_blocked:
         summary["omitted_targets"] = len(baseline) - len(rows)
+    if a.extract_patch:
+        summary.update(extracted_patch=a.patch, excluded_patch_targets=len(captured) - len(rows))
+    if a.retire_site:
+        summary["retired_sites"] = removed
     if membership is not None:
         summary["membership"] = membership
     if a.format == "json":
@@ -484,6 +504,10 @@ def main(argv=None):
                   *planning_columns(r),
                   *([f"expected={r['expected_profile']}/{r['expected_state']}"] if 'expected_profile' in r else []))
         print("targets={targets} blocked={blocked} changed={changed}".format(**summary))
+        if a.extract_patch:
+            print("extracted_patch={extracted_patch} excluded_patch_targets={excluded_patch_targets}".format(**summary))
+        if a.retire_site:
+            print("retired_sites=" + ",".join(removed))
         if a.capacity_plan:
             plan = summary["capacity_plan"]
             total = plan["total_shortfall"]

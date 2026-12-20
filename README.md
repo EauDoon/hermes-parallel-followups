@@ -139,6 +139,17 @@ Use a complete baseline with profiles. Review the membership list for removals. 
 `--fail-on-drift` to fail for membership changes as well. The onboarding option cannot
 override a retained or renamed profile.
 
+To remove a checkout without adding a replacement, name each removed site once.
+
+```sh
+python3 tools/fleet_preflight.py control=/fresh/control --baseline fleet.json --compare-membership --reuse-requirements --retire-site canary
+```
+
+With `--retire-site`, the declared removals must exactly match the missing
+labels after any renames. New sites still require `--onboard-site`. Retained
+sites keep their checks and `--fail-on-drift` still flags membership changes.
+This only compares observations. It leaves the checkouts and baseline untouched.
+
 To recheck all sites that failed their saved inspection requirements, reuse the
 original list of paths and patch selection. For example, run
 `python3 tools/fleet_preflight.py control=/fresh/control canary=/fresh/canary --baseline fleet.json --reuse-requirements --retry-blocked`.
@@ -194,6 +205,18 @@ python3 tools/fleet_preflight.py --baseline fleet.json --current-report control.
 
 Each file must contain complete results for the same patch selection. Use distinct site labels across
 files, up to 24 sites in total. A duplicate site or incomplete report exits 2 without a partial result.
+
+To review one patch after the original checkouts are gone, extract it from a
+complete two-patch capture. The output can be used as a single-patch baseline.
+
+```sh
+python3 tools/fleet_preflight.py --assemble --current-report fleet.json --extract-patch --patch router --reuse-requirements --format json > router.json
+```
+
+Every site must contain both observations. Reused checks are validated across
+the complete captures before selecting a patch. The summary records the patch
+and number of excluded observations. Only the selected patch determines the
+new inspection verdict. Repeat with `--patch debounce` for the other half.
 
 If each operator collected a different patch for the same sites, join the two halves.
 
