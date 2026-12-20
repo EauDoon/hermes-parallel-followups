@@ -45,6 +45,29 @@ class TranscriptScanTests(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def test_standardized_queue_controls_for_volume_mix(self):
+        with tempfile.TemporaryDirectory() as td:
+            for name, queued, usable in (("a0", 8, 10), ("b0", 18, 90), ("a", 63, 90), ("b", 1, 10)):
+                self.save_counts(td, name, queued, usable)
+            args = ["--prior", "A", "a0", "--prior", "B", "b0", "--site", "A", "a", "--standardize-queue"]
+            result = self.fleet(td, *args, "--site", "B", "b")
+            self.assertEqual(result["current"]["queued"], 64)
+            self.assertEqual(result["standardized_queue"]["current_percent"], 16)
+            self.assertEqual(result["standardized_queue"]["shift_points"], -10)
+            self.assertEqual(self.fleet(td, *args, code=1)["standardized_queue"]["unavailable"], ["B"])
+            self.fleet(td, "--site", "A", "a", "--standardize-queue", code=2)
+
+    def test_queue_ceiling_includes_unclassified_user_rows(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "capture", 2, 3)
+            args = ["--site", "A", "capture", "--queue-ceiling"]
+            for limit, status in (("49", "exceeded"), ("50", "indeterminate"), ("75", "met")):
+                result = self.fleet(td, *args, limit, code=0 if status == "met" else 1)
+                bounds = result["queue_ceiling"]
+                self.assertEqual((bounds["lower_percent"], bounds["upper_percent"]), (50, 75))
+                self.assertEqual(bounds["decision"], status)
+            self.fleet(td, *args, "100.1", code=2)
+
     def save_counts(self, td, name, queued, usable, ok=True):
         counts = dict(queued=queued, background=usable - queued, usable=usable,
                       user_rows=usable + 1, nontext=1, blank=0)

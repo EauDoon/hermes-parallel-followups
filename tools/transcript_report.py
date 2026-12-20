@@ -136,7 +136,37 @@ def _pool(sites):
     return totals
 
 
-def fleet_report(current, prior):
+def _standardized_queue(previous, current):
+    """Compare queue rates using each site's prior usable volume as its weight."""
+    weights = {k: row["usable"] for k, row in previous.items() if row["usable"]}
+    count = sum(weights.values())
+    unavailable = sorted(k for k in weights if k not in current or not current[k]["usable"])
+    before = Fraction(100 * sum(row["queued"] for row in previous.values()), count) if count else None
+    result = {"prior_usable": count, "unavailable": unavailable,
+              "prior_percent": None if before is None else round(float(before), 6),
+              "current_percent": None, "shift_points": None}
+    if count and not unavailable:
+        after = sum(Fraction(100 * n * current[k]["queued"], count * current[k]["usable"])
+                    for k, n in weights.items())
+        result.update(current_percent=round(float(after), 6), shift_points=round(float(after - before), 6))
+    return result
+
+
+def _queue_ceiling(row, limit):
+    """Bound queued share when every excluded user row has unknown disposition."""
+    result = {"limit_percent": limit, "lower_percent": None, "upper_percent": None, "decision": "unknown"}
+    if row["user_rows"]:
+        excluded = row["user_rows"] - row["usable"]
+        low = Fraction(100 * row["queued"], row["user_rows"])
+        high = Fraction(100 * (row["queued"] + excluded), row["user_rows"])
+        bound = Fraction(limit)
+        decision = "met" if high <= bound else "exceeded" if low > bound else "indeterminate"
+        result.update(lower_percent=round(float(low), 6), upper_percent=round(float(high), 6),
+                      decision=decision)
+    return result
+
+
+def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
@@ -158,6 +188,16 @@ def fleet_report(current, prior):
                       added=sorted(sites.keys() - previous.keys()),
                       removed=sorted(previous.keys() - sites.keys()))
     report["ok"] = not errors
+    if standardize_queue:
+        if not prior:
+            raise ValueError("standardization requires a prior snapshot")
+        comparison = _standardized_queue(previous, sites)
+        report["standardized_queue"] = comparison
+        report["ok"] = report["ok"] and comparison["current_percent"] is not None
+    if queue_ceiling is not None:
+        bounds = _queue_ceiling(report["current"], queue_ceiling)
+        report["queue_ceiling"] = bounds
+        report["ok"] = report["ok"] and bounds["decision"] == "met"
     return report
 
 
@@ -165,9 +205,16 @@ def main():
     parser = argparse.ArgumentParser(description="Pool disjoint saved transcript scans by site")
     parser.add_argument("--site", action="append", nargs=2, required=True, metavar=("LABEL", "REPORT"))
     parser.add_argument("--prior", action="append", nargs=2, metavar=("LABEL", "REPORT"))
+    parser.add_argument("--standardize-queue", action="store_true",
+                        help="compare queued share at the prior mix of usable site volumes")
+    parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
+                        help="require queue share within the limit even if all excluded user rows queued")
     args = parser.parse_args()
+    if args.standardize_queue and not args.prior:
+        parser.error("--standardize-queue requires --prior")
     try:
-        result = fleet_report(args.site, args.prior)
+        result = fleet_report(args.site, args.prior, standardize_queue=args.standardize_queue,
+                              queue_ceiling=args.queue_ceiling)
     except (ValueError, OSError, RecursionError):
         parser.error("expected readable scan JSON with consistent counts and distinct labels and files per snapshot")
     print(json.dumps(result, sort_keys=True))

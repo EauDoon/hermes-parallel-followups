@@ -334,6 +334,10 @@ label. Omit both `--prior` options for a single snapshot.
 python3 tools/transcript_report.py --site east east.json --site west west.json --prior west old-west.json --prior east old-east.json
 ```
 
+With `--standardize-queue`, the comparison holds each site's prior share of usable messages fixed. A new site contributes no prior weight. The report names missing or empty sites with positive prior weight and exits 1 if the comparison is unavailable. This separates a change in traffic mix from a change in queue rates.
+
+Use `--queue-ceiling 70` to test the current pooled queue percentage over **all user rows**. The lower bound treats excluded rows as background and the upper bound treats them as queued. Six queued, two background and two excluded gives 60% to 80%, so a 70% ceiling is indeterminate. Only a proved upper bound at or below the ceiling passes. Empty captures are unknown. Decisions use exact counts before rounding. Both options preserve failed input statuses.
+
 The pooled background percentage weights each usable message equally. For
 sites present in both snapshots, `queue_changes` shows the signed change in
 queued **count**. `increased` names sites with more queued messages.
