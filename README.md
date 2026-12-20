@@ -115,6 +115,23 @@ python3 tools/fleet_preflight.py --baseline prior.json --current-report current.
 
 The comparison applies the same active requirements to both observations and lists introduced and resolved reasons. It separates newly blocked targets, cleared targets and those that stayed blocked or clear. An added target has no prior observation and stays outside the paired counts. With `--fail-on-drift`, a corrected target can still fail the drift gate. Neither report option changes the exit rules.
 
+To see which profiles fit each pair of patch states, add `--profile-fit` to a two-patch scan. For an archived report, run
+
+```sh
+python3 tools/fleet_preflight.py --assemble --current-report fleet.json --profile-fit
+```
+
+For each site, `summary.profile_fit` lists the differing patches for every profile. The closest profiles have the fewest differences. A tie includes every equally close profile. If either inspection is unavailable, the result is `null`. This comparison only describes patch states. Your selected checks still decide whether the scan passes.
+
+To catch a change in the checks themselves, run
+
+```sh
+python3 tools/fleet_preflight.py --baseline prior.json --current-report current.jsonl \
+  --reuse-requirements --check-requirements
+```
+
+The scan still applies the baseline checks. A change to a saved site profile, source pin requirement or minimum free slot count also exits 1, even if every observation matches. See `summary.requirement_changes` for the previous and new values. The object is empty when the checks match. Use complete reports with saved checks for identical labels and patches. Split current reports must agree on fleet-wide requirements and profile coverage. Incomplete or incompatible inputs exit 2.
+
 To repeat the same checks on fresh copies, save the original requirements with the inspection and add `--reuse-requirements` on the next run.
 
 ```sh

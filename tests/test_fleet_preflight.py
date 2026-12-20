@@ -287,6 +287,44 @@ class FleetTests(unittest.TestCase):
             refused = run('--join-patches')
             self.assertEqual((refused.returncode, refused.stdout), (2, ''))
 
+    def test_check_requirements_detects_policy_changes_even_when_observations_match(self):
+        prior, current = self.root / 'prior.json', self.root / 'current.json'
+        saved = self.run_cli('--expect', 'base', '--min-free-slots', '3', '--format', 'json')
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        prior.write_text(saved.stdout, encoding='utf-8')
+        report = json.loads(saved.stdout)
+        report['summary']['inspection_requirements']['min_free_slots'] = 1
+        for row in report['targets']:
+            row['expected_profile'] = 'fifo'
+            if row['patch'] == 'debounce':
+                row['expected_state'] = 'CURRENT'
+        current.write_text(json.dumps(report), encoding='utf-8')
+        args = [sys.executable, str(ROOT/'tools/fleet_preflight.py'), '--baseline', str(prior),
+                '--current-report', str(current), '--reuse-requirements', '--format', 'json']
+        self.assertEqual(subprocess.run(args, capture_output=True).returncode, 0)
+        result = subprocess.run([*args, '--check-requirements'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        summary = json.loads(result.stdout)['summary']
+        self.assertEqual((summary['changed'], summary['blocked']), (0, 0))
+        self.assertEqual(summary['inspection_requirements']['min_free_slots'], 3)
+        self.assertEqual(summary['requirement_changes'], {
+            'min_free_slots': {'before': 3, 'after': 1},
+            'profiles': {'alpha': {'before': 'base', 'after': 'fifo'}}})
+        current.write_text(saved.stdout, encoding='utf-8')
+        self.assertEqual(subprocess.run([*args, '--check-requirements'], capture_output=True).returncode, 0)
+
+    def test_profile_fit_keeps_failures_and_skips_ranking_incomplete_inspections(self):
+        result = self.run_cli('beta=' + str(self.root / 'missing'), '--profile-fit',
+                              '--format', 'json', '--expect', 'parallel')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        summary = json.loads(result.stdout)['summary']
+        self.assertEqual(summary['blocked'], 4)
+        self.assertEqual(summary['profile_fit']['alpha'], {
+            'closest': ['base'], 'differences': {'base': [], 'fifo': ['debounce'],
+                                                 'parallel': ['debounce', 'router']}})
+        self.assertIsNone(summary['profile_fit']['beta'])
+        self.assertEqual(self.run_cli('--profile-fit', '--patch', 'router').returncode, 2)
+
     def test_retire_declares_exact_removals_without_losing_the_drift_gate(self):
         prior = self.root / 'baseline.json'
         prior.write_text(self.run_cli('beta=' + str(self.root), '--expect', 'base', '--min-free-slots', '7',
