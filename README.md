@@ -124,6 +124,21 @@ up across individual patch families. Missing inspections leave the total
 unknown. Alternatives never change the active requirement or exit status.
 Both options require saved reports with both patches selected.
 
+Add up to four `--checkpoint` files in observation order to review
+intermediate saved inspections of the same targets.
+
+```sh
+python3 tools/fleet_preflight.py --baseline first.json --checkpoint middle.jsonl --current-report last.json --reuse-requirements --format json
+```
+
+Step zero is the baseline. The current capture is the last step. The
+supplied order does not establish capture times. `summary.history` records
+inspection reasons introduced or resolved under the same active checks.
+A separate list records adjacent digest changes and returns to the
+baseline. An unavailable inspection interrupts that comparison. A missing
+baseline digest makes return status unknown. Each capture needs a complete
+summary and matching targets. The history does not change the final gates.
+
 For a recovery reserve, add `--capacity-plan --min-free-slots 3` or use a saved positive minimum with `--reuse-requirements`. Each target shows how many more slots it needs in each backup family. Spare slots on another target cannot offset a shortage. The summary gives the known deficits by family. A missing inspection leaves the overall total unknown. This is a planning count for the selected targets only. It changes no files and reserves no space.
 
 To separate inspection regressions from file changes, run
