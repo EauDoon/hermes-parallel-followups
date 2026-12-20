@@ -287,6 +287,41 @@ class FleetTests(unittest.TestCase):
             refused = run('--join-patches')
             self.assertEqual((refused.returncode, refused.stdout), (2, ''))
 
+    def test_retire_declares_exact_removals_without_losing_the_drift_gate(self):
+        prior = self.root / 'baseline.json'
+        prior.write_text(self.run_cli('beta=' + str(self.root), '--expect', 'base', '--min-free-slots', '7',
+                                      '--format', 'json').stdout, encoding='utf-8')
+        args = ('--baseline', str(prior), '--reuse-requirements', '--compare-membership', '--format', 'json')
+        result = self.run_cli(*args, '--retire-site', 'beta', '--fail-on-drift')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['summary']['retired_sites'], ['beta'])
+        self.assertEqual(data['summary']['inspection_requirements']['min_free_slots'], 7)
+        self.assertTrue(data['summary']['membership']['drift_gate_failed'])
+        self.assertEqual(data['summary']['blocked'], 0)
+        for extra in ((), ('--retire-site', 'alpha'), ('--retire-site', 'beta', '--retire-site', 'beta')):
+            refused = self.run_cli(*args, *extra)
+            self.assertEqual((refused.returncode, refused.stdout), (2, ''))
+
+    def test_extract_one_patch_validates_the_whole_source_before_reusing_checks(self):
+        prior = self.root / 'both.json'
+        data = json.loads(self.run_cli('--expect', 'fifo', '--format', 'json').stdout)
+        prior.write_text(json.dumps(data), encoding='utf-8')
+        def extract(patch):
+            return subprocess.run([sys.executable, str(ROOT / 'tools/fleet_preflight.py'), '--assemble',
+                                   '--current-report', str(prior), '--extract-patch', '--patch', patch,
+                                   '--reuse-requirements', '--format', 'json'], text=True, capture_output=True)
+        router = extract('router')
+        self.assertEqual(router.returncode, 0, router.stderr)
+        result = json.loads(router.stdout)
+        self.assertEqual(result['targets'], data['targets'][1:])
+        self.assertEqual(result['summary']['excluded_patch_targets'], 1)
+        self.assertEqual(extract('debounce').returncode, 1)
+        self.assertEqual(extract('both').returncode, 2)
+        data['targets'][0].update(expected_profile='base', expected_state='UNPATCHED')
+        prior.write_text(json.dumps(data), encoding='utf-8')
+        self.assertEqual(extract('router').returncode, 2)
+
     def test_onboard_requires_exact_additions_and_keeps_existing_checks(self):
         prior = self.root / 'baseline.json'
         prior.write_text(self.run_cli('--expect', 'base', '--min-free-slots', '7',

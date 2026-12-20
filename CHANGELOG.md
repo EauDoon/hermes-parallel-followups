@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Compare explicitly retired sites while preserving the remaining fleet checks.
+- Extract a single patch report from archived two-patch captures for offline review.
 - Calculate recovery slot shortfalls per family and target, with unknown totals for incomplete inspections.
 - Compare inspection failures under the same requirements to identify newly blocked and cleared targets.
 - Admit new checkouts with explicit profiles while preserving the existing fleet checks.
