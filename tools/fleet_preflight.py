@@ -334,6 +334,10 @@ def main(argv=None):
                    help="declare every removal during membership comparison with reused checks")
     p.add_argument("--join-patches", action="store_true",
                    help="join complementary router-only and debounce-only saved captures by site")
+    p.add_argument("--refresh-targets", action="store_true",
+                   help="replace only supplied site/patch observations in a complete saved two-patch baseline")
+    p.add_argument("--require-refreshed", action="append", default=[], metavar="LABEL/PATCH",
+                   help="fail a refresh if this observation is carried from the baseline, repeat as needed")
     p.add_argument("--refresh-sites", action="store_true",
                    help="replace complete sites from saved captures and carry the rest of the baseline forward")
     p.add_argument("--onboard-site", action="append", default=[], metavar="LABEL=PROFILE",
@@ -410,6 +414,12 @@ def main(argv=None):
         p.error("--inspection-changes requires --baseline")
     if a.rename_site and not a.baseline:
         p.error("--rename-site requires --baseline")
+    if a.refresh_targets and (not a.current_report or not a.baseline or not a.reuse_requirements
+                              or a.patch != "both" or a.refresh_sites or a.compare_membership or a.rename_site
+                              or a.baseline_subset or a.join_patches or a.check_requirements or a.checkpoint):
+        p.error("--refresh-targets requires saved corrections and a fixed two-patch baseline with --reuse-requirements")
+    if a.require_refreshed and not (a.refresh_sites or a.refresh_targets):
+        p.error("--require-refreshed needs --refresh-sites or --refresh-targets")
     if a.refresh_sites and (not a.current_report or not a.baseline or not a.reuse_requirements
                             or a.rename_site or a.compare_membership or a.baseline_subset):
         p.error("--refresh-sites requires saved captures and a fixed baseline with --reuse-requirements")
@@ -434,7 +444,7 @@ def main(argv=None):
     captured = None
     parts = []
     if a.current_report is not None:
-        limit = 48 if a.join_patches else 24
+        limit = 48 if a.join_patches or a.refresh_targets else 24
         if len(a.current_report) > limit:
             p.error(f"use at most {limit} current reports")
         captured = {}
@@ -448,7 +458,13 @@ def main(argv=None):
             expected = {(label, target[0]) for label in labels for target in required}
             if a.extract_patch and part.keys() != expected:
                 p.error("--extract-patch requires both patches at every site")
-            if a.join_patches:
+            if (a.refresh_targets or a.require_refreshed) and footer and (
+                    "target_refresh" in footer or "carried_sites" in footer):
+                p.error("use individual saved inspections as corrections, not a combined refresh")
+            if a.refresh_targets:
+                if not footer or not labels or len(labels | sites.keys()) > 24 or captured.keys() & part.keys():
+                    p.error("provide disjoint site/patch corrections with summaries across at most 24 sites")
+            elif a.join_patches:
                 if footer is None or not labels or len({patch for _, patch in part}) != 1:
                     p.error("each joined report must cover exactly one patch")
                 if captured.keys() & part.keys() or len(labels | sites.keys()) > 24:
@@ -488,9 +504,23 @@ def main(argv=None):
             p.error(str(error))
     if baseline is not None:
         previous = {label for label, _ in baseline}
-        if a.refresh_sites or a.onboard_site:
+        if a.refresh_sites or a.refresh_targets or a.onboard_site:
             if not summary or summary.get("omitted_targets"):
                 p.error("use a complete fleet baseline with saved checks")
+        if a.refresh_targets or a.require_refreshed:
+            expected = {(label, target[0]) for label in previous for target in selected}
+            if len(previous) > 24 or baseline.keys() != expected or not captured.keys() <= baseline.keys():
+                p.error("corrections must match existing targets in the complete baseline")
+            supplied = {f"{label}/{name}" for label, name in captured}
+            all_targets = {f"{label}/{name}" for label, name in baseline}
+            needed = set(a.require_refreshed)
+            if len(needed) != len(a.require_refreshed) or not needed <= all_targets:
+                p.error("require distinct known targets as LABEL/PATCH")
+            refresh = {"updated": sorted(supplied), "carried": sorted(all_targets - supplied),
+                       "required": sorted(needed), "missing": sorted(needed - supplied)}
+        if a.refresh_targets:
+            sites.update(dict.fromkeys(previous))
+            captured = {**baseline, **captured}
         if a.refresh_sites:
             if not sites.keys() <= previous or len(previous) > 24:
                 p.error("refresh only known sites in a fleet of up to 24 sites")
@@ -569,6 +599,11 @@ def main(argv=None):
             if a.inspection_changes:
                 row["inspection_change"] = inspection_change(prior, reasons, name, profile,
                                                              a.require_pinned, a.min_free_slots)
+            if a.refresh_targets or a.require_refreshed:
+                key = f"{label}/{name}"
+                row["observation_origin"] = "current-report" if key in supplied else "baseline"
+                if key in refresh["missing"]:
+                    reasons.append("not-refreshed")
             if changed and a.fail_on_drift:
                 reasons.append("baseline-drift")
             rows.append(dict(label=label, patch=name, **row, changed=changed, reasons=reasons))
@@ -616,6 +651,8 @@ def main(argv=None):
         summary["inspection_source"] = "saved-report"
     if a.rename_site:
         summary["renamed_sites"] = renames
+    if a.refresh_targets or a.require_refreshed:
+        summary["target_refresh"] = refresh
     if a.refresh_sites:
         summary.update(refreshed_sites=refreshed, carried_sites=carried)
     if a.retry_blocked:
@@ -690,6 +727,9 @@ def main(argv=None):
         if a.rename_site:
             for old, new in renames.items():
                 print(f"renamed_site={old}->{new}")
+        if "target_refresh" in summary:
+            for group, keys in summary["target_refresh"].items():
+                print(group + "_targets=" + (",".join(keys) or "(none)"))
         if a.refresh_sites:
             print("refreshed_sites=" + ",".join(refreshed))
             print("carried_sites=" + (",".join(carried) or "(none)"))

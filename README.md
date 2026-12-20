@@ -218,6 +218,10 @@ gates from the combined observations. Check `refreshed_sites` and `carried_sites
 using the result. Carried observations come from the older baseline and say nothing
 about subsequent changes on disk. Inspect every checkout again for a fresh decision.
 
+When only one patch was reassessed, use `--refresh-targets` instead of `--refresh-sites` with a complete two-patch baseline. Each correction supplies a disjoint subset of known site/patch pairs. The comparison applies the baseline checks again to all rows. Its `target_refresh` summary lists updated and carried observations. Save the combined report as the next baseline.
+
+Add `--require-refreshed canary/router` to either refresh mode to require that named target in the incoming reports this round. Repeat for other targets. A passing observation carried forward still fails this request with `not-refreshed`. Supply individual inspections as corrections. The check establishes which inputs supplied each observation, without verifying collection time or contacting any checkout.
+
 To retry only the canary's router after a failed inspection, run
 `python3 tools/fleet_preflight.py canary=/fresh/canary --patch router --baseline fleet.json --baseline-subset --reuse-requirements`.
 Every selected label and patch must be present in a complete report. The summary counts skipped targets in `omitted_targets`. The exit code covers only the selected targets. Save the retry separately to keep the original full baseline. Use `--compare-membership` separately to inspect additions or removals.
