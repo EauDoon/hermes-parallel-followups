@@ -34,6 +34,55 @@ class TranscriptScanTests(unittest.TestCase):
         self.assertNotIn("secret-marker", result.stdout + result.stderr)
         return json.loads(result.stdout) if code != 2 else None
 
+    def fleet(self, directory, *args, code=0):
+        tool = SCANNER.parent.parent / "tools" / "transcript_report.py"
+        result = subprocess.run([sys.executable, str(tool.resolve()), *args], cwd=directory,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        if code == 2:
+            self.assertEqual(result.stdout, "")
+            return
+        return json.loads(result.stdout)
+
+    def save_counts(self, td, name, queued, usable, ok=True):
+        counts = dict(queued=queued, background=usable - queued, usable=usable,
+                      user_rows=usable + 1, nontext=1, blank=0)
+        (Path(td) / name).write_text(json.dumps(dict(current=counts, ok=ok)), encoding="utf-8")
+
+    def test_pool_saved_scans_without_databases(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "one", 0, 1)
+            self.save_counts(td, "nine", 9, 9, False)
+            pooled = self.fleet(td, "--site", "a", "one", "--site", "b", "nine", code=1)
+            self.assertEqual(pooled["current"]["background_percent"], 10)
+            self.assertEqual(pooled["current"]["user_rows"], 12)
+            self.assertEqual(pooled["failed_reports"], {"current": ["b"]})
+            self.assertFalse(pooled["ok"])
+
+    def test_paired_queues_separate_volume_from_share_and_missing_sites(self):
+        with tempfile.TemporaryDirectory() as td:
+            for key, count in (("a", 1), ("b", 3), ("zero", 0)):
+                self.save_counts(td, key, count, 4 if count else 0)
+            result = self.fleet(td, "--site", "east", "b", "--site", "west", "a",
+                                "--prior", "west", "b", "--prior", "east", "a", "--site", "new", "zero")
+            self.assertEqual(result["prior"]["queued"], result["current"]["queued"])
+            self.assertEqual(result["increased"], ["east"])
+            self.assertEqual(result["queue_changes"], {"east": 2, "west": -2})
+            self.assertEqual(result["queue_shift_points"], {"east": 50, "west": -50})
+            self.assertEqual(result["added"], ["new"])
+            partial = self.fleet(td, "--site", "x", "zero", "--prior", "x", "a")
+            self.assertIsNone(partial["queue_shift_points"]["x"])
+            self.assertIsNone(partial["current"]["background_percent"])
+
+    def test_ambiguous_or_inconsistent_inputs_have_no_partial_report(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "valid", 0, 1)
+            self.save_counts(td, "bool", True, 1)
+            self.save_counts(td, "bad", 2, 1)
+            for label, name in (("A", "bad"), ("B", "valid"), ("B", "bad"), ("B", "bool")):
+                self.fleet(td, "--site", "A", "valid", "--site", label, name, code=2)
+
     def test_coverage_distinguishes_blanks_and_nontext_and_gates_the_usable_sample(self):
         with tempfile.TemporaryDirectory() as td:
             path = self.transcript(td, "data.db", ["also secret-marker", "  ", None, 42, "also secret-marker"])
