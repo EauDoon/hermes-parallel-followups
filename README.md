@@ -409,6 +409,14 @@ The check uses exact ratios before rounding the display. See `site_coverage`
 for labels below the limit or unavailable because there are no user rows.
 Either condition returns exit 1.
 
+For a before-and-after comparison, add `--min-paired-coverage 80` with
+`--prior`. A site with one usable row in 100 before and all 100 usable now
+passes a current-only check but fails this comparison. Inspect
+`paired_coverage.prior` and `paired_coverage.current` for the percentages
+and labels that need another capture. Each side must meet the threshold
+after renames. A missing site or a capture with no user rows appears under
+`unavailable` on that side and gives exit 1, even at a zero threshold.
+
 Use `--explain-queue-change` with `--prior` to reconcile the **number** of queued messages. For each site, `queue_change` first applies the current queue rate to the previous usable volume. The difference from the earlier count is the rate effect. The remaining difference to the new count is the volume effect. For example, a site moving from 8 queued out of 10 to 63 out of 90 has a rate effect of −1 and a volume effect of +56, for 55 more queued messages.
 
 Added, removed and zero-usable sites contribute to `unpaired_change`, with null effects. Totals use exact fractions before rounding to six places. This describes the supplied captures and does not identify causes.
