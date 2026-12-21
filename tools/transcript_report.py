@@ -165,7 +165,17 @@ def _matched_queue(previous, current):
             rates.append(Fraction(100 * queued, usable))
         result[period] = {"usable": usable, "queued": queued,
                           "percent": round(float(rates[-1]), 6) if usable else None}
-    result["shift_points"] = round(float(rates[1] - rates[0]), 6) if labels else None
+    result.update(shift_points=None, rate_effect_points=None, mix_effect_points=None, direction_reversed=None)
+    if labels:
+        # Change site rates first, then change shares of matched traffic.
+        fixed = sum(Fraction(100 * previous[k]["usable"] * current[k]["queued"],
+                             result["prior"]["usable"] * current[k]["usable"]) for k in labels)
+        observed = rates[1] - rates[0]
+        rate_effect = fixed - rates[0]
+        result.update(shift_points=round(float(observed), 6),
+                      rate_effect_points=round(float(rate_effect), 6),
+                      mix_effect_points=round(float(rates[1] - fixed), 6),
+                      direction_reversed=observed * rate_effect < 0)
     return result
 
 
@@ -213,15 +223,22 @@ def _queue_change(previous, current):
 
 def _queue_ceiling(row, limit):
     """Bound queued share when every excluded user row has unknown disposition."""
-    result = {"limit_percent": limit, "lower_percent": None, "upper_percent": None, "decision": "unknown"}
+    result = {"limit_percent": limit, "lower_percent": None, "upper_percent": None, "decision": "unknown",
+              "background_needed_to_meet": None, "queued_needed_to_exceed": None}
     if row["user_rows"]:
         excluded = row["user_rows"] - row["usable"]
         low = Fraction(100 * row["queued"], row["user_rows"])
         high = Fraction(100 * (row["queued"] + excluded), row["user_rows"])
         bound = Fraction(limit)
         decision = "met" if high <= bound else "exceeded" if low > bound else "indeterminate"
+        # Each newly classified row tightens exactly one end of the interval.
+        allowed = bound * row["user_rows"] // 100
+        background = max(0, row["queued"] + excluded - allowed)
+        queued = max(0, allowed + 1 - row["queued"])
         result.update(lower_percent=round(float(low), 6), upper_percent=round(float(high), 6),
-                      decision=decision)
+                      decision=decision,
+                      background_needed_to_meet=background if background <= excluded else None,
+                      queued_needed_to_exceed=queued if queued <= excluded else None)
     return result
 
 
