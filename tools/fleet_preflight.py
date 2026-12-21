@@ -223,7 +223,7 @@ def inspection_change(prior, reasons, patch, profile, pinned, minimum):
             "resolved": [r for r in before if r not in reasons]}
 
 
-def checkpoint_history(baseline, paths, current, profiles, default, pinned, minimum):
+def checkpoint_history(baseline, paths, current, profiles, default, pinned, minimum, *, failures=None):
     """Use the active inspection rules for every ordered observation."""
     def reasons(key, row):
         label, patch = key
@@ -244,10 +244,13 @@ def checkpoint_history(baseline, paths, current, profiles, default, pinned, mini
             ident = dict(step=step, label=key[0], patch=key[1])
             if row["state"] == "UNAVAILABLE":
                 gaps.append(ident)
+            new = reasons(key, row)
+            if failures is not None and new:
+                failures.append(dict(ident, reasons=new))
             if previous is None:
                 continue
             prior = previous[key]
-            old, new = reasons(key, prior), reasons(key, row)
+            old = reasons(key, prior)
             if old != new:
                 events.append(dict(ident, introduced=[r for r in new if r not in old],
                                    resolved=[r for r in old if r not in new]))
@@ -334,6 +337,8 @@ def planning_columns(row):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("checkouts", nargs="*", metavar="LABEL=PATH")
+    p.add_argument("--require-continuity", action="store_true",
+                   help="require every recorded inspection to clear the active checks, including checkpoints")
     p.add_argument("--checkpoint", type=Path, action="append", default=[],
                    help="include an ordered saved capture between the baseline and current report (up to four)")
     p.add_argument("--current-report", type=Path, action="append",
@@ -401,6 +406,8 @@ def main(argv=None):
         p.error("--recovery-order requires --capacity-plan and saved reports with both patches")
     if (a.site_summary or a.reserve_sensitivity) and (not a.current_report or a.patch != "both"):
         p.error("site planning requires --current-report and both patches")
+    if a.require_continuity and not a.checkpoint:
+        p.error("--require-continuity requires at least one --checkpoint")
     if a.checkpoint and (len(a.checkpoint) > 4 or not a.baseline or not a.current_report or a.baseline_subset
                          or a.compare_membership or a.rename_site or a.refresh_sites):
         p.error("use up to four checkpoints with a baseline and matching current reports")
@@ -651,8 +658,11 @@ def main(argv=None):
                 not footer or footer.get("omitted_targets") for _, footer in parts):
             p.error("checkpoint comparisons require complete reports")
         try:
+            failures = [] if a.require_continuity else None
             summary["history"] = checkpoint_history(baseline, a.checkpoint, captured, site_profiles,
-                                                    a.expect, a.require_pinned, a.min_free_slots)
+                                                    a.expect, a.require_pinned, a.min_free_slots, failures=failures)
+            if failures is not None:
+                summary["continuity_failures"] = failures
         except (OSError, ValueError, TypeError, RecursionError, KeyError):
             p.error("expected readable checkpoint reports with matching target sets and complete summaries")
     if a.check_requirements:
@@ -663,6 +673,17 @@ def main(argv=None):
                                "unexpected": sorted(sites.keys() - required)}
     if a.site_summary:
         summary["site_summary"] = site_summary(rows, a.require_pinned, a.min_free_slots)
+        if baseline is not None:
+            # Compare shared pairs only, using the same profiles and limits on both sides.
+            prior_rows = [dict(baseline[row["label"], row["patch"]], expected_profile=row.get("expected_profile"))
+                          for row in rows if (row["label"], row["patch"]) in baseline]
+            earlier = site_summary(prior_rows, a.require_pinned, a.min_free_slots)
+            before = {label: status for status, labels in earlier.items() for label in labels}
+            after = {label: status for status, labels in summary["site_summary"].items() for label in labels}
+            summary["site_transitions"] = [
+                dict(label=label, before=before[label], after=after[label])
+                for label in sorted(before) if before[label] != after[label]
+            ]
     if a.reserve_sensitivity:
         summary["reserve_sensitivity"] = reserve_sensitivity(rows, a.require_pinned)
     if a.profile_fit:
@@ -727,6 +748,10 @@ def main(argv=None):
             for category in ("inspection_events", "digest_events", "gaps"):
                 for event in summary["history"][category]:
                     print(category, *(f"{key}={value}" for key, value in event.items()))
+        if a.require_continuity:
+            print("continuity=" + ("failed" if summary["continuity_failures"] else "passed"))
+            for item in summary["continuity_failures"]:
+                print("step={step} site={label} patch={patch}".format(**item), "reasons=" + ",".join(item["reasons"]))
         if a.expect_label:
             for group, labels in summary["coverage"].items():
                 print(group + "_sites=" + (",".join(labels) or "(none)"))
@@ -736,6 +761,8 @@ def main(argv=None):
         if a.site_summary:
             for status, labels in summary["site_summary"].items():
                 print("site_summary", status + "=" + (",".join(labels) or "(none)"))
+            for transition in summary.get("site_transitions", []):
+                print("site={label} status={before}->{after}".format(**transition))
         if a.reserve_sensitivity:
             for option in summary["reserve_sensitivity"]:
                 total = option["total_shortfall"]
@@ -779,7 +806,7 @@ def main(argv=None):
             for group in ("added", "removed", "common"):
                 print(f"{group}=" + (",".join(membership[group]) or "(none)"))
             print("membership_gate=" + ("baseline-drift" if membership["drift_gate_failed"] else "pass"))
-    return int(bool(summary["blocked"] or summary.get("requirement_changes")
+    return int(bool(summary["blocked"] or summary.get("requirement_changes") or summary.get("continuity_failures")
                     or any(summary.get("coverage", {}).values())
                     or (membership and membership["drift_gate_failed"])))
 
