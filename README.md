@@ -116,7 +116,10 @@ python3 tools/fleet_preflight.py --assemble --current-report fleet.json --reuse-
 inspection checks. An unavailable inspection puts a site in `unknown`
 even if the other patch is blocked. Drift and changed requirements keep
 their separate gates. These lists describe the saved observations, including
-any carried sites in a refresh.
+any carried sites in a refresh. With a baseline, `site_transitions` lists
+changes between clear, blocked and unknown for shared sites under today's
+checks. Swapping which patch is blocked leaves the site blocked. Newly
+added and retired labels stay in the membership report.
 
 `--reserve-sensitivity` shows which sites would clear each free-slot minimum
 from zero through eight with the same profile and pin checks. Shortfalls add
@@ -137,7 +140,14 @@ inspection reasons introduced or resolved under the same active checks.
 A separate list records adjacent digest changes and returns to the
 baseline. An unavailable inspection interrupts that comparison. A missing
 baseline digest makes return status unknown. Each capture needs a complete
-summary and matching targets. The history does not change the final gates.
+summary and matching targets. History is informational by default.
+
+Add `--require-continuity` to a checkpoint comparison to require every
+saved observation, including step zero, to pass the active inspection
+rules. A temporary shortage or missing inspection exits 1 even after
+recovery. See `summary.continuity_failures` for each step, site, patch
+and reason. This checks only supplied observations. File changes alone
+are outside this check and other gates still apply.
 
 To catch an omitted or substituted site during a saved assembly, give the
 complete expected list. This example checks two sites without a previous report.
