@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Break down changes in queued message counts by observed rate, volume and unmatched sites.
+
 - Check queue limits separately for each site in saved transcript reports.
 
 - Review usable transcript coverage and compare aggregate background shares across two local captures.

@@ -344,6 +344,10 @@ Use `--queue-ceiling 70` to test the current pooled queue percentage over **all 
 
 Use `--site-queue-ceiling 10` to check each current site independently. A site with ten queued rows out of ten breaches this limit even if another site with ninety background rows brings the pooled rate down to 10%. Read each site's bounds and decision in `site_queue_ceilings`. An exceeded, indeterminate or unknown result exits 1. Combine it with `--queue-ceiling` to require both checks.
 
+Use `--explain-queue-change` with `--prior` to reconcile the **number** of queued messages. For each site, `queue_change` first applies the current queue rate to the previous usable volume. The difference from the earlier count is the rate effect. The remaining difference to the new count is the volume effect. For example, a site moving from 8 queued out of 10 to 63 out of 90 has a rate effect of −1 and a volume effect of +56, for 55 more queued messages.
+
+Added, removed and zero-usable sites contribute to `unpaired_change`, with null effects. Totals use exact fractions before rounding to six places. This describes the supplied captures and does not identify causes.
+
 The pooled background percentage weights each usable message equally. For
 sites present in both snapshots, `queue_changes` shows the signed change in
 queued **count**. `increased` names sites with more queued messages.
