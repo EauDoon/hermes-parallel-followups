@@ -152,6 +152,32 @@ def _standardized_queue(previous, current):
     return result
 
 
+def _queue_change(previous, current):
+    """Split the change in queued counts at prior volume, then at current rate."""
+    rows = {}
+    rate_total = volume_total = Fraction(0)
+    unmatched = 0
+    for label in sorted(previous.keys() | current.keys()):
+        old, new = previous.get(label), current.get(label)
+        delta = (new["queued"] if new else 0) - (old["queued"] if old else 0)
+        if not old or not new or not old["usable"] or not new["usable"]:
+            status = "added" if not old else "removed" if not new else "no-rate"
+            rows[label] = {"status": status, "queued_change": delta,
+                           "rate_effect": None, "volume_effect": None}
+            unmatched += delta
+            continue
+        at_prior_volume = Fraction(new["queued"] * old["usable"], new["usable"])
+        rate = at_prior_volume - old["queued"]
+        volume = new["queued"] - at_prior_volume
+        rate_total += rate
+        volume_total += volume
+        rows[label] = {"status": "paired", "queued_change": delta,
+                       "rate_effect": round(float(rate), 6), "volume_effect": round(float(volume), 6)}
+    return {"sites": rows, "queued_change": sum(row["queued_change"] for row in rows.values()),
+            "rate_effect": round(float(rate_total), 6), "volume_effect": round(float(volume_total), 6),
+            "unpaired_change": unmatched}
+
+
 def _queue_ceiling(row, limit):
     """Bound queued share when every excluded user row has unknown disposition."""
     result = {"limit_percent": limit, "lower_percent": None, "upper_percent": None, "decision": "unknown"}
@@ -167,14 +193,18 @@ def _queue_ceiling(row, limit):
 
 
 def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
-                 site_queue_ceiling=None):
+                 site_queue_ceiling=None, explain_queue_change=False):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
+    if explain_queue_change and not prior:
+        raise ValueError("queue change requires a prior snapshot")
     if prior:
         previous, failed = _read_sites(prior)
         if failed:
             errors["prior"] = failed
+        if explain_queue_change:
+            report["queue_change"] = _queue_change(previous, sites)
         changes = {}
         shift = {}
         for label in sorted(sites.keys() & previous.keys()):
@@ -214,14 +244,19 @@ def main():
                         help="compare queued share at the prior mix of usable site volumes")
     parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require queue share within the limit even if all excluded user rows queued")
+    parser.add_argument("--explain-queue-change", action="store_true",
+                        help="split queued count changes into rate, volume and unpaired changes")
     parser.add_argument("--site-queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require each current site to meet the queue ceiling independently")
     args = parser.parse_args()
+    if args.explain_queue_change and not args.prior:
+        parser.error("--explain-queue-change requires --prior")
     if args.standardize_queue and not args.prior:
         parser.error("--standardize-queue requires --prior")
     try:
         result = fleet_report(args.site, args.prior, standardize_queue=args.standardize_queue,
-                              queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling)
+                              queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling,
+                              explain_queue_change=args.explain_queue_change)
     except (ValueError, OSError, RecursionError):
         parser.error("expected readable scan JSON with consistent counts and distinct labels and files per snapshot")
     print(json.dumps(result, sort_keys=True))
