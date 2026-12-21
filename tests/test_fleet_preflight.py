@@ -35,6 +35,28 @@ class SavedSitePlanningTests(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def test_site_transitions_need_a_change_across_the_pair(self):
+        self.review()
+        baseline = self.report.with_name("old")
+        baseline.write_bytes(self.report.read_bytes())
+
+        def compare():
+            self.review()
+            cmd = [sys.executable, str(ROOT / "tools/fleet_preflight.py"), "--baseline", str(baseline),
+                   "--current-report", str(self.report), "--site-summary", "--format", "json",
+                   "--require-pinned", "--min-free-slots", "3"]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            return json.loads(result.stdout)["summary"]["site_transitions"]
+
+        self.rows[0]["free_slots"]["backup_slots"] = 5
+        self.rows[1]["free_slots"]["backup_slots"] = 2
+        self.assertEqual(compare(), [])
+        self.rows[1]["free_slots"]["backup_slots"] = 4
+        self.rows[2].update(state="UNAVAILABLE", sha256=None, free_slots={})
+        self.assertEqual(compare(), [dict(label="A", before="blocked", after="clear"),
+                                     dict(label="B", before="clear", after="unknown")])
+
     def test_site_groups_are_distinct_from_target_counts(self):
         result = self.review("--site-summary")
         self.assertEqual(result["summary"]["blocked"], 3)
@@ -149,9 +171,11 @@ class CheckpointReviewTests(unittest.TestCase):
                         encoding="utf-8")
         return path
 
-    def review(self, *middle, code=0):
+    def review(self, *middle, code=0, continuous=False):
         args = [sys.executable, str(ROOT / "tools/fleet_preflight.py"), "--baseline", str(self.first),
                 "--current-report", str(self.last), "--patch", "router", "--reuse-requirements", "--format", "json"]
+        if continuous:
+            args.append("--require-continuity")
         for path in middle:
             args.extend(["--checkpoint", str(path)])
         result = subprocess.run(args, text=True, capture_output=True)
@@ -160,6 +184,18 @@ class CheckpointReviewTests(unittest.TestCase):
             self.assertFalse(result.stdout)
             return
         return json.loads(result.stdout)["summary"]
+
+    def test_require_continuity_checks_every_saved_observation(self):
+        self.review(continuous=True, code=2)
+        self.assertEqual(self.review(self.last, continuous=True)["continuity_failures"], [])
+        dip = self.save("dip", 2)
+        self.assertEqual(self.review(dip, continuous=True, code=1)["continuity_failures"],
+                         [dict(step=1, label="east", patch="router", reasons=["recovery-capacity"])])
+        self.first = dip
+        report = self.review(dip, self.save("gap", identifier=""), continuous=True, code=1)
+        self.assertEqual([item["step"] for item in report["continuity_failures"]], [0, 1, 2])
+        self.assertIn("inspection-unavailable", report["continuity_failures"][-1]["reasons"])
+        self.assertEqual(report["blocked"], 0)
 
     def test_temporary_failure_and_independent_file_reversion(self):
         summary = self.review(self.save("dip", 2), self.save("new", 3, "b"))
