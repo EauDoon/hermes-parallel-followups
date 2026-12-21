@@ -45,6 +45,30 @@ class SavedSitePlanningTests(unittest.TestCase):
         self.assertEqual(missing["site_summary"]["unknown"], ["A"])
         self.assertIsNone(missing["reserve_sensitivity"][3]["total_shortfall"])
 
+    def test_assembly_detects_substitution_without_changing_observed_targets(self):
+        self.rows = self.rows[2:4]
+        accepted = self.review("--expect-label", "B", code=0)
+        wrong = self.review("--expect-label", "A")
+        self.assertEqual(wrong["targets"], accepted["targets"])
+        self.assertEqual(wrong["summary"]["blocked"], 0)
+        self.assertEqual(wrong["summary"]["coverage"], {"missing": ["A"], "unexpected": ["B"]})
+        self.assertEqual(accepted["summary"]["coverage"], {"missing": [], "unexpected": []})
+        self.review("--expect-label", "A", "--expect-label", "A", code=2)
+        self.review("--expect-label", "a/b", code=2)
+
+    def test_capacity_ranking_counts_both_patches_and_excludes_other_blockers(self):
+        self.rows[1]["free_slots"]["reverse_slots"] = 1
+        self.rows[2]["free_slots"]["upgrade_slots"] = 2
+        self.rows[4]["free_slots"]["upgrade_slots"] = 2
+        def order():
+            return self.review("--capacity-plan", "--recovery-order")["summary"]["recovery_order"]
+        self.assertEqual(order(), [{"label": "B", "slots": 1}, {"label": "A", "slots": 3}])
+        self.rows[2]["free_slots"]["upgrade_slots"] = 0
+        self.assertEqual(order(), [{"label": "A", "slots": 3}, {"label": "B", "slots": 3}])
+        self.rows[3].update(state="UNAVAILABLE", free_slots={}, sha256=None)
+        self.assertEqual(order(), [{"label": "A", "slots": 3}])
+        self.review("--recovery-order", code=2)
+
     def test_alternative_reserves_preserve_active_checks_and_pinning(self):
         base = self.review("--capacity-plan")
         result = self.review("--capacity-plan", "--reserve-sensitivity")
