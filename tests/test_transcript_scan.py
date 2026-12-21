@@ -57,6 +57,24 @@ class TranscriptScanTests(unittest.TestCase):
             self.assertEqual(self.fleet(td, *args, code=1)["standardized_queue"]["unavailable"], ["B"])
             self.fleet(td, "--site", "A", "a", "--standardize-queue", code=2)
 
+    def test_explain_queue_changes_separates_volume_rates_and_unpaired_sites(self):
+        with tempfile.TemporaryDirectory() as td:
+            for name, queued, usable in (("a0", 8, 10), ("b0", 18, 90), ("a", 63, 90), ("b", 1, 10),
+                                         ("lost", 4, 8), ("new", 7, 9), ("empty", 0, 0), ("z", 1, 3)):
+                self.save_counts(td, name, queued, usable)
+            args = ["--prior", "A", "a0", "--prior", "B", "b0", "--site", "A", "a", "--site", "B", "b"]
+            self.assertNotIn("queue_change", self.fleet(td, *args))
+            report = self.fleet(td, *args, "--explain-queue-change", "--standardize-queue")["queue_change"]
+            self.assertEqual((report["rate_effect"], report["volume_effect"], report["queued_change"]), (-10, 48, 38))
+            self.assertEqual(report["sites"]["A"]["rate_effect"], -1)
+            self.assertEqual(report["sites"]["B"]["volume_effect"], -8)
+            extra = self.fleet(td, *args, "--explain-queue-change", "--prior", "lost", "lost",
+                               "--site", "new", "new", "--prior", "Z", "empty", "--site", "Z", "z")["queue_change"]
+            self.assertEqual((extra["unpaired_change"], extra["queued_change"]), (4, 42))
+            self.assertEqual(extra["sites"]["Z"]["status"], "no-rate")
+            self.assertIsNone(extra["sites"]["lost"]["volume_effect"])
+            self.fleet(td, "--site", "A", "a", "--explain-queue-change", code=2)
+
     def test_queue_ceiling_includes_unclassified_user_rows(self):
         with tempfile.TemporaryDirectory() as td:
             self.save_counts(td, "capture", 2, 3)
