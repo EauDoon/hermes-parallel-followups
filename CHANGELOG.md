@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Check queue limits separately for each site in saved transcript reports.
+
 - Review usable transcript coverage and compare aggregate background shares across two local captures.
 - Detect changes to saved profiles, source pin requirements and recovery reserves even when observations match.
 - Show each site's patch differences from every profile, including ties and unavailable inspections.

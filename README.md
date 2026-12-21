@@ -342,6 +342,8 @@ With `--standardize-queue`, the comparison holds each site's prior share of usab
 
 Use `--queue-ceiling 70` to test the current pooled queue percentage over **all user rows**. The lower bound treats excluded rows as background and the upper bound treats them as queued. Six queued, two background and two excluded gives 60% to 80%, so a 70% ceiling is indeterminate. Only a proved upper bound at or below the ceiling passes. Empty captures are unknown. Decisions use exact counts before rounding. Both options preserve failed input statuses.
 
+Use `--site-queue-ceiling 10` to check each current site independently. A site with ten queued rows out of ten breaches this limit even if another site with ninety background rows brings the pooled rate down to 10%. Read each site's bounds and decision in `site_queue_ceilings`. An exceeded, indeterminate or unknown result exits 1. Combine it with `--queue-ceiling` to require both checks.
+
 The pooled background percentage weights each usable message equally. For
 sites present in both snapshots, `queue_changes` shows the signed change in
 queued **count**. `increased` names sites with more queued messages.
