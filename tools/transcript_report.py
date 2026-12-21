@@ -179,12 +179,12 @@ def _matched_queue(previous, current):
     return result
 
 
-def _site_coverage(sites, minimum):
+def _site_coverage(sites, minimum, labels=None):
     threshold = Fraction(minimum)
     result = {"minimum_percent": minimum, "usable_percent": {}, "below": [], "unavailable": []}
-    for key in sorted(sites):
-        row = sites[key]
-        if not row["user_rows"]:
+    for key in sorted(sites if labels is None else labels):
+        row = sites.get(key)
+        if row is None or not row["user_rows"]:
             result["usable_percent"][key] = None
             result["unavailable"].append(key)
             continue
@@ -244,13 +244,14 @@ def _queue_ceiling(row, limit):
 
 def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
                  site_queue_ceiling=None, explain_queue_change=False, rename_sites=(),
-                 max_site_increase=None, matched_queue=False, min_site_coverage=None):
+                 max_site_increase=None, matched_queue=False, min_site_coverage=None,
+                 min_paired_coverage=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
     if explain_queue_change and not prior:
         raise ValueError("queue change requires a prior snapshot")
-    if (rename_sites or matched_queue or max_site_increase is not None) and not prior:
+    if (rename_sites or matched_queue or max_site_increase is not None or min_paired_coverage is not None) and not prior:
         raise ValueError("site comparisons require a prior snapshot")
     if prior:
         previous, failed = _read_sites(prior)
@@ -296,6 +297,14 @@ def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
         coverage = _site_coverage(sites, min_site_coverage)
         report["site_coverage"] = coverage
         report["ok"] = report["ok"] and not coverage["below"] and not coverage["unavailable"]
+    if min_paired_coverage is not None:
+        # Use the union after renames so missing and empty sides are visible.
+        labels = previous.keys() | sites.keys()
+        paired = {"prior": _site_coverage(previous, min_paired_coverage, labels),
+                  "current": _site_coverage(sites, min_paired_coverage, labels)}
+        report["paired_coverage"] = paired
+        report["ok"] = report["ok"] and all(not side["below"] and not side["unavailable"]
+                                             for side in paired.values())
     if max_site_increase is not None:
         unavailable = sorted(k for k in previous.keys() | sites.keys() if shift.get(k) is None)
         report["site_increase"] = {"limit_points": max_site_increase, "exceeded": exceeded,
@@ -332,6 +341,8 @@ def main():
                         help="compare pooled queue shares for sites usable in both snapshots")
     parser.add_argument("--min-site-coverage", type=_limit, metavar="PERCENT",
                         help="require this fraction of user rows to be usable at every current site")
+    parser.add_argument("--min-paired-coverage", type=_limit, metavar="PERCENT",
+                        help="require this usable percentage at every site in both snapshots")
     parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require queue share within the limit even if all excluded user rows queued")
     parser.add_argument("--explain-queue-change", action="store_true",
@@ -343,6 +354,8 @@ def main():
         parser.error("--rename-site and --max-site-increase require --prior")
     if args.explain_queue_change and not args.prior:
         parser.error("--explain-queue-change requires --prior")
+    if args.min_paired_coverage is not None and not args.prior:
+        parser.error("--min-paired-coverage requires --prior")
     if args.matched_queue and not args.prior:
         parser.error("--matched-queue requires --prior")
     if args.standardize_queue and not args.prior:
@@ -352,7 +365,8 @@ def main():
                               queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling,
                               explain_queue_change=args.explain_queue_change, rename_sites=args.rename_site,
                               max_site_increase=args.max_site_increase, matched_queue=args.matched_queue,
-                              min_site_coverage=args.min_site_coverage)
+                              min_site_coverage=args.min_site_coverage,
+                              min_paired_coverage=args.min_paired_coverage)
     except (ValueError, OSError, RecursionError):
         parser.error("expected consistent scan JSON, distinct labels and files per snapshot, "
                      "and one-to-one renames from removed to added labels")
