@@ -383,12 +383,25 @@ Use `--queue-ceiling 70` to test the current pooled queue percentage over **all 
 
 Use `--site-queue-ceiling 10` to check each current site independently. A site with ten queued rows out of ten breaches this limit even if another site with ninety background rows brings the pooled rate down to 10%. Read each site's bounds and decision in `site_queue_ceilings`. An exceeded, indeterminate or unknown result exits 1. Combine it with `--queue-ceiling` to require both checks.
 
+To plan follow-up on an uncertain ceiling, check `background_needed_to_meet`
+and `queued_needed_to_exceed`. Each is the smallest number of currently
+unclassified rows that would need that disposition to settle the result
+even if every remaining row went the other way. Zero means already proven.
+A null value means the outcome cannot be guaranteed or there are no rows.
+These counts do not reclassify any messages or change the exit status.
+
 When the fleet changes, add `--matched-queue` alongside `--prior`.
 The report compares queued messages divided by usable messages for sites
 with usable rows in both periods, after any site renames. It uses each
 period's actual volumes. Check `included` and `excluded` before interpreting
 the change. No usable pairs gives an unknown shift and exit 1. The full
 fleet counts and site checks still cover all supplied reports.
+
+Within the matched sites, `rate_effect_points` holds the earlier traffic shares
+fixed while changing site rates. `mix_effect_points` is the remaining change
+as shares move to their current values. Both effects are in percentage points
+and rounded separately. A true `direction_reversed` signals that the total
+shift and the fixed-share change have opposite signs before rounding.
 
 Use `--min-site-coverage 95` to require at least 95% of user rows at every
 current site to be usable. Blank and nontext rows count in the denominator.

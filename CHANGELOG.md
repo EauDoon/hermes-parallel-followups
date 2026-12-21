@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Separate traffic mix from queue rate changes and show how many unclassified rows could settle a ceiling.
+
 - Check every saved checkpoint for inspection failures and compare site readiness across fleet reports.
 
 - Compare pooled queue shares on continuing sites and check usable-row coverage for each current site.
