@@ -112,6 +112,37 @@ class TranscriptScanTests(unittest.TestCase):
                       user_rows=usable + 1, nontext=1, blank=0)
         (Path(td) / name).write_text(json.dumps(dict(current=counts, ok=ok)), encoding="utf-8")
 
+    def test_site_rename_preserves_queue_attribution_and_failed_reports(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "old", 10, 100)
+            self.save_counts(td, "new", 9, 30)
+            args = ["--prior", "A", "old", "--site", "B", "new", "--rename-site", "A", "B"]
+            result = self.fleet(td, *args, "--explain-queue-change", "--standardize-queue")
+            self.assertEqual(result["renamed_sites"], {"A": "B"})
+            self.assertEqual(result["queue_change"]["unpaired_change"], 0)
+            self.assertEqual(result["queue_change"]["sites"]["B"]["rate_effect"], 20)
+            self.assertEqual(result["standardized_queue"]["shift_points"], 20)
+            self.assertEqual(result["added"] + result["removed"], [])
+            for src, dst in [("A", "B"), ("Z", "B"), ("A", "Z")]:
+                self.fleet(td, *args, "--rename-site", src, dst, code=2)
+            self.save_counts(td, "old", 10, 100, False)
+            self.assertEqual(self.fleet(td, *args, code=1)["failed_reports"]["prior"], ["B"])
+
+    def test_site_rate_increase_requires_all_pairs_and_compares_before_rounding(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "old", 0, 20)
+            self.save_counts(td, "new", 1, 3)
+            self.save_counts(td, "flat", 0, 9)
+            args = ["--prior", "A", "old", "--site", "A", "new", "--max-site-increase"]
+            report = self.fleet(td, *args, "33.333333", code=1)
+            self.assertEqual(report["site_increase"]["exceeded"], ["A"])
+            self.fleet(td, *args, "33.333334")
+            self.assertEqual(self.fleet(td, *args, "100", "--site", "B", "flat", code=1)
+                             ["site_increase"]["unavailable"], ["B"])
+            self.save_counts(td, "new", 0, 0)
+            self.assertEqual(self.fleet(td, *args, "100", code=1)["site_increase"]["unavailable"], ["A"])
+            self.fleet(td, "--site", "A", "new", "--max-site-increase", "0", code=2)
+
     def test_pool_saved_scans_without_databases(self):
         with tempfile.TemporaryDirectory() as td:
             self.save_counts(td, "one", 0, 1)
