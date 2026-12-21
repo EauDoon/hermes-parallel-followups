@@ -152,6 +152,39 @@ def _standardized_queue(previous, current):
     return result
 
 
+def _matched_queue(previous, current):
+    """Use each snapshot's own volumes over the same set of usable sites."""
+    shared = previous.keys() & current.keys()
+    labels = sorted(k for k in shared if previous[k]["usable"] and current[k]["usable"])
+    result = {"included": labels, "excluded": sorted((previous.keys() | current.keys()) - set(labels))}
+    rates = []
+    for period, snapshot in (("prior", previous), ("current", current)):
+        usable = sum(snapshot[k]["usable"] for k in labels)
+        queued = sum(snapshot[k]["queued"] for k in labels)
+        if usable:
+            rates.append(Fraction(100 * queued, usable))
+        result[period] = {"usable": usable, "queued": queued,
+                          "percent": round(float(rates[-1]), 6) if usable else None}
+    result["shift_points"] = round(float(rates[1] - rates[0]), 6) if labels else None
+    return result
+
+
+def _site_coverage(sites, minimum):
+    threshold = Fraction(minimum)
+    result = {"minimum_percent": minimum, "usable_percent": {}, "below": [], "unavailable": []}
+    for key in sorted(sites):
+        row = sites[key]
+        if not row["user_rows"]:
+            result["usable_percent"][key] = None
+            result["unavailable"].append(key)
+            continue
+        share = Fraction(100 * row["usable"], row["user_rows"])
+        result["usable_percent"][key] = round(float(share), 6)
+        if share < threshold:
+            result["below"].append(key)
+    return result
+
+
 def _queue_change(previous, current):
     """Split the change in queued counts at prior volume, then at current rate."""
     rows = {}
@@ -194,13 +227,13 @@ def _queue_ceiling(row, limit):
 
 def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
                  site_queue_ceiling=None, explain_queue_change=False, rename_sites=(),
-                 max_site_increase=None):
+                 max_site_increase=None, matched_queue=False, min_site_coverage=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
     if explain_queue_change and not prior:
         raise ValueError("queue change requires a prior snapshot")
-    if (rename_sites or max_site_increase is not None) and not prior:
+    if (rename_sites or matched_queue or max_site_increase is not None) and not prior:
         raise ValueError("site comparisons require a prior snapshot")
     if prior:
         previous, failed = _read_sites(prior)
@@ -238,6 +271,14 @@ def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
                       added=sorted(sites.keys() - previous.keys()),
                       removed=sorted(previous.keys() - sites.keys()))
     report["ok"] = not errors
+    if matched_queue:
+        paired = _matched_queue(previous, sites)
+        report["matched_queue"] = paired
+        report["ok"] = report["ok"] and bool(paired["included"])
+    if min_site_coverage is not None:
+        coverage = _site_coverage(sites, min_site_coverage)
+        report["site_coverage"] = coverage
+        report["ok"] = report["ok"] and not coverage["below"] and not coverage["unavailable"]
     if max_site_increase is not None:
         unavailable = sorted(k for k in previous.keys() | sites.keys() if shift.get(k) is None)
         report["site_increase"] = {"limit_points": max_site_increase, "exceeded": exceeded,
@@ -270,6 +311,10 @@ def main():
                         help="limit queue share growth at every site and require complete pairs")
     parser.add_argument("--standardize-queue", action="store_true",
                         help="compare queued share at the prior mix of usable site volumes")
+    parser.add_argument("--matched-queue", action="store_true",
+                        help="compare pooled queue shares for sites usable in both snapshots")
+    parser.add_argument("--min-site-coverage", type=_limit, metavar="PERCENT",
+                        help="require this fraction of user rows to be usable at every current site")
     parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require queue share within the limit even if all excluded user rows queued")
     parser.add_argument("--explain-queue-change", action="store_true",
@@ -281,13 +326,16 @@ def main():
         parser.error("--rename-site and --max-site-increase require --prior")
     if args.explain_queue_change and not args.prior:
         parser.error("--explain-queue-change requires --prior")
+    if args.matched_queue and not args.prior:
+        parser.error("--matched-queue requires --prior")
     if args.standardize_queue and not args.prior:
         parser.error("--standardize-queue requires --prior")
     try:
         result = fleet_report(args.site, args.prior, standardize_queue=args.standardize_queue,
                               queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling,
                               explain_queue_change=args.explain_queue_change, rename_sites=args.rename_site,
-                              max_site_increase=args.max_site_increase)
+                              max_site_increase=args.max_site_increase, matched_queue=args.matched_queue,
+                              min_site_coverage=args.min_site_coverage)
     except (ValueError, OSError, RecursionError):
         parser.error("expected consistent scan JSON, distinct labels and files per snapshot, "
                      "and one-to-one renames from removed to added labels")
