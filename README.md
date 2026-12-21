@@ -139,6 +139,23 @@ baseline. An unavailable inspection interrupts that comparison. A missing
 baseline digest makes return status unknown. Each capture needs a complete
 summary and matching targets. The history does not change the final gates.
 
+To catch an omitted or substituted site during a saved assembly, give the
+complete expected list. This example checks two sites without a previous report.
+
+```sh
+python3 tools/fleet_preflight.py --assemble --current-report fleet.json --expect-label east --expect-label west --format json
+```
+
+Missing and unexpected labels appear under `summary.coverage`. Either makes
+the command exit 1, even when every supplied target passes. Repeat the option
+once per label, up to 24. Coverage describes this assembly only.
+
+Add `--recovery-order` to a capacity plan on saved reports with both patches
+to review sites that only need more slots. The list starts with the smallest
+total shortage across both patches and breaks ties by label. Sites with any
+other target failure or unavailable inspection stay out of the list. The
+ordering leaves all checks active and makes no changes to the sites.
+
 For a recovery reserve, add `--capacity-plan --min-free-slots 3` or use a saved positive minimum with `--reuse-requirements`. Each target shows how many more slots it needs in each backup family. Spare slots on another target cannot offset a shortage. The summary gives the known deficits by family. A missing inspection leaves the overall total unknown. This is a planning count for the selected targets only. It changes no files and reserves no space.
 
 To separate inspection regressions from file changes, run

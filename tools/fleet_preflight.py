@@ -275,6 +275,20 @@ def capacity_plan(rows, minimum):
             "total_shortfall": None if unknown else sum(totals.values())}
 
 
+def recovery_order(rows):
+    """Rank capacity-only repairs by the local slots needed to clear both patches."""
+    groups = collections.defaultdict(list)
+    for row in rows:
+        groups[row["label"]].append(row)
+    ranked = []
+    for label, pair in groups.items():
+        reasons = {reason for row in pair for reason in row["reasons"]}
+        if reasons == {"recovery-capacity"}:
+            slots = sum(sum(row["slot_shortfall"].values()) for row in pair)
+            ranked.append({"label": label, "slots": slots})
+    return sorted(ranked, key=lambda item: (item["slots"], item["label"]))
+
+
 def site_summary(rows, pinned, minimum):
     """Group paired inspections under one set of requirements, excluding drift."""
     by_site = collections.defaultdict(list)
@@ -365,6 +379,10 @@ def main(argv=None):
                    help="group saved pairs by site under the active inspection checks")
     p.add_argument("--reserve-sensitivity", action="store_true",
                    help="compare site coverage and shortfalls at saved reserve levels 0 through 8")
+    p.add_argument("--expect-label", action="append", default=[], metavar="LABEL",
+                   help="repeat to check the exact set of sites in a saved assembly")
+    p.add_argument("--recovery-order", action="store_true",
+                   help="order sites blocked only by capacity by the total slots needed")
     p.add_argument("--capacity-plan", action="store_true",
                    help="calculate deficits against a positive explicit or reused free-slot minimum")
     p.add_argument("--inspection-changes", action="store_true",
@@ -375,6 +393,12 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, choices=range(1,61), default=15, metavar="SECONDS")
     p.add_argument("--format", choices=("table","json","jsonl"), default="table")
     a = p.parse_args(argv)
+    if a.expect_label and (not a.assemble or len(a.expect_label) > 24
+                           or len(set(a.expect_label)) != len(a.expect_label)
+                           or any(not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", name) for name in a.expect_label)):
+        p.error("use --expect-label with --assemble and up to 24 distinct site labels")
+    if a.recovery_order and (not a.capacity_plan or not a.current_report or a.patch != "both"):
+        p.error("--recovery-order requires --capacity-plan and saved reports with both patches")
     if (a.site_summary or a.reserve_sensitivity) and (not a.current_report or a.patch != "both"):
         p.error("site planning requires --current-report and both patches")
     if a.checkpoint and (len(a.checkpoint) > 4 or not a.baseline or not a.current_report or a.baseline_subset
@@ -633,6 +657,10 @@ def main(argv=None):
             p.error("expected readable checkpoint reports with matching target sets and complete summaries")
     if a.check_requirements:
         summary["requirement_changes"] = policy_changes
+    if a.expect_label:
+        required = set(a.expect_label)
+        summary["coverage"] = {"missing": sorted(required - sites.keys()),
+                               "unexpected": sorted(sites.keys() - required)}
     if a.site_summary:
         summary["site_summary"] = site_summary(rows, a.require_pinned, a.min_free_slots)
     if a.reserve_sensitivity:
@@ -641,6 +669,8 @@ def main(argv=None):
         summary["profile_fit"] = profile_fit(rows)
     if a.capacity_plan:
         summary["capacity_plan"] = capacity_plan(rows, a.min_free_slots)
+        if a.recovery_order:
+            summary["recovery_order"] = recovery_order(rows)
     if a.inspection_changes:
         counts = collections.Counter(r["inspection_change"]["status"] for r in rows if r["inspection_change"])
         summary["inspection_changes"] = {status: counts[status] for status in
@@ -697,6 +727,12 @@ def main(argv=None):
             for category in ("inspection_events", "digest_events", "gaps"):
                 for event in summary["history"][category]:
                     print(category, *(f"{key}={value}" for key, value in event.items()))
+        if a.expect_label:
+            for group, labels in summary["coverage"].items():
+                print(group + "_sites=" + (",".join(labels) or "(none)"))
+        if a.recovery_order:
+            print("recovery_order=" + (",".join(f"{item['label']}:{item['slots']}"
+                                              for item in summary["recovery_order"]) or "(none)"))
         if a.site_summary:
             for status, labels in summary["site_summary"].items():
                 print("site_summary", status + "=" + (",".join(labels) or "(none)"))
@@ -744,6 +780,7 @@ def main(argv=None):
                 print(f"{group}=" + (",".join(membership[group]) or "(none)"))
             print("membership_gate=" + ("baseline-drift" if membership["drift_gate_failed"] else "pass"))
     return int(bool(summary["blocked"] or summary.get("requirement_changes")
+                    or any(summary.get("coverage", {}).values())
                     or (membership and membership["drift_gate_failed"])))
 
 
