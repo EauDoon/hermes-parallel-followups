@@ -338,6 +338,18 @@ label. Omit both `--prior` options for a single snapshot.
 python3 tools/transcript_report.py --site east east.json --site west west.json --prior west old-west.json --prior east old-east.json
 ```
 
+If east became central, use `--prior east old-east.json --site central central.json --rename-site east central`.
+Each rename pairs one missing label with one new label. Repeat for separate moves.
+The `renamed_sites` map preserves the original names. All comparisons and failed
+report lists use the new labels. A missing endpoint or an ambiguous move exits 2.
+
+Add `--max-site-increase 5` to require every site's queued share of usable
+messages to rise by at most five percentage points. A drop from ten queued
+messages in 100 to nine in 30 still increases the rate by 20 points.
+The command exits 1 and names sites in `site_increase.exceeded`. Unpaired
+or empty sites also exit 1 and appear in `site_increase.unavailable`.
+Comparisons use exact fractions and allow equality. A falling rate passes.
+
 With `--standardize-queue`, the comparison holds each site's prior share of usable messages fixed. A new site contributes no prior weight. The report names missing or empty sites with positive prior weight and exits 1 if the comparison is unavailable. This separates a change in traffic mix from a change in queue rates.
 
 Use `--queue-ceiling 70` to test the current pooled queue percentage over **all user rows**. The lower bound treats excluded rows as background and the upper bound treats them as queued. Six queued, two background and two excluded gives 60% to 80%, so a 70% ceiling is indeterminate. Only a proved upper bound at or below the ceiling passes. Empty captures are unknown. Decisions use exact counts before rounding. Both options preserve failed input statuses.

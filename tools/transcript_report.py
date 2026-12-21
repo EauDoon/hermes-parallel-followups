@@ -193,20 +193,37 @@ def _queue_ceiling(row, limit):
 
 
 def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
-                 site_queue_ceiling=None, explain_queue_change=False):
+                 site_queue_ceiling=None, explain_queue_change=False, rename_sites=(),
+                 max_site_increase=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
     if explain_queue_change and not prior:
         raise ValueError("queue change requires a prior snapshot")
+    if (rename_sites or max_site_increase is not None) and not prior:
+        raise ValueError("site comparisons require a prior snapshot")
     if prior:
         previous, failed = _read_sites(prior)
+        if rename_sites:
+            moves = {}
+            destinations = set()
+            for old, new in rename_sites:
+                if (old not in previous or old in sites or new not in sites or new in previous
+                        or old in moves or new in destinations):
+                    raise ValueError("each rename must pair a distinct removed site with a distinct new site")
+                moves[old] = new
+                destinations.add(new)
+            report["renamed_sites"] = moves
+            previous = {moves.get(label, label): row for label, row in previous.items()}
+            failed = sorted(moves.get(label, label) for label in failed)
         if failed:
             errors["prior"] = failed
         if explain_queue_change:
             report["queue_change"] = _queue_change(previous, sites)
         changes = {}
         shift = {}
+        exceeded = []
+        limit = Fraction(max_site_increase) if max_site_increase is not None else None
         for label in sorted(sites.keys() & previous.keys()):
             a, b = previous[label], sites[label]
             changes[label] = b["queued"] - a["queued"]
@@ -214,11 +231,18 @@ def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
             if a["usable"] and b["usable"]:
                 delta = Fraction(b["queued"], b["usable"]) - Fraction(a["queued"], a["usable"])
                 shift[label] = round(float(100 * delta), 6)
+                if limit is not None and 100 * delta > limit:
+                    exceeded.append(label)
         report.update(prior=_pool(previous), prior_sites=previous, queue_changes=changes,
                       queue_shift_points=shift, increased=[k for k in changes if changes[k] > 0],
                       added=sorted(sites.keys() - previous.keys()),
                       removed=sorted(previous.keys() - sites.keys()))
     report["ok"] = not errors
+    if max_site_increase is not None:
+        unavailable = sorted(k for k in previous.keys() | sites.keys() if shift.get(k) is None)
+        report["site_increase"] = {"limit_points": max_site_increase, "exceeded": exceeded,
+                                   "unavailable": unavailable}
+        report["ok"] = report["ok"] and not exceeded and not unavailable
     if standardize_queue:
         if not prior:
             raise ValueError("standardization requires a prior snapshot")
@@ -240,6 +264,10 @@ def main():
     parser = argparse.ArgumentParser(description="Pool disjoint saved transcript scans by site")
     parser.add_argument("--site", action="append", nargs=2, required=True, metavar=("LABEL", "REPORT"))
     parser.add_argument("--prior", action="append", nargs=2, metavar=("LABEL", "REPORT"))
+    parser.add_argument("--rename-site", action="append", nargs=2, default=[], metavar=("OLD", "NEW"),
+                        help="pair a removed and an added label before comparing saved reports")
+    parser.add_argument("--max-site-increase", type=_limit, metavar="POINTS",
+                        help="limit queue share growth at every site and require complete pairs")
     parser.add_argument("--standardize-queue", action="store_true",
                         help="compare queued share at the prior mix of usable site volumes")
     parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
@@ -249,6 +277,8 @@ def main():
     parser.add_argument("--site-queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require each current site to meet the queue ceiling independently")
     args = parser.parse_args()
+    if (args.rename_site or args.max_site_increase is not None) and not args.prior:
+        parser.error("--rename-site and --max-site-increase require --prior")
     if args.explain_queue_change and not args.prior:
         parser.error("--explain-queue-change requires --prior")
     if args.standardize_queue and not args.prior:
@@ -256,9 +286,11 @@ def main():
     try:
         result = fleet_report(args.site, args.prior, standardize_queue=args.standardize_queue,
                               queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling,
-                              explain_queue_change=args.explain_queue_change)
+                              explain_queue_change=args.explain_queue_change, rename_sites=args.rename_site,
+                              max_site_increase=args.max_site_increase)
     except (ValueError, OSError, RecursionError):
-        parser.error("expected readable scan JSON with consistent counts and distinct labels and files per snapshot")
+        parser.error("expected consistent scan JSON, distinct labels and files per snapshot, "
+                     "and one-to-one renames from removed to added labels")
     print(json.dumps(result, sort_keys=True))
     return 0 if result["ok"] else 1
 
