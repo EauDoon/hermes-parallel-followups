@@ -68,6 +68,27 @@ class TranscriptScanTests(unittest.TestCase):
                 self.assertEqual(bounds["decision"], status)
             self.fleet(td, *args, "100.1", code=2)
 
+    def test_site_ceiling_keeps_small_sites_visible(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "east", 0, 89)
+            self.save_counts(td, "west", 9, 9)
+            args = ["--site", "E", "east", "--site", "W", "west", "--queue-ceiling", "11"]
+            self.assertNotIn("site_queue_ceilings", self.fleet(td, *args))
+            report = self.fleet(td, *args, "--site-queue-ceiling", "11", code=1)
+            self.assertEqual(report["queue_ceiling"]["decision"], "met")
+            self.assertEqual(report["site_queue_ceilings"]["E"]["decision"], "met")
+            self.assertEqual(report["site_queue_ceilings"]["W"]["decision"], "exceeded")
+            self.assertEqual(self.fleet(td, *args, "--site-queue-ceiling", "90", code=1)
+                             ["site_queue_ceilings"]["W"]["decision"], "indeterminate")
+            self.fleet(td, *args, "--site-queue-ceiling", "100")
+            self.fleet(td, *args, "--site-queue-ceiling", "101", code=2)
+            empty = dict(user_rows=0, usable=0, blank=0, nontext=0, background=0, queued=0)
+            (Path(td) / "west").write_text(json.dumps(dict(current=empty, ok=True)), encoding="utf-8")
+            report = self.fleet(td, *args, "--site-queue-ceiling", "100", code=1)
+            self.assertEqual(report["site_queue_ceilings"]["W"]["decision"], "unknown")
+            self.save_counts(td, "west", 0, 9, ok=False)
+            self.fleet(td, *args, "--site-queue-ceiling", "100", code=1)
+
     def save_counts(self, td, name, queued, usable, ok=True):
         counts = dict(queued=queued, background=usable - queued, usable=usable,
                       user_rows=usable + 1, nontext=1, blank=0)
