@@ -16,6 +16,8 @@ All notable changes to the two installers are recorded here. The format follows 
 
 ### Added
 
+- Check the expected sites in a saved fleet assembly and rank capacity-only repairs by slots needed.
+
 - Match renamed sites across transcript snapshots and check each site's increase in queue share before rounding.
 
 - Break down changes in queued message counts by observed rate, volume and unmatched sites.
