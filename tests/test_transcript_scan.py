@@ -106,6 +106,41 @@ class TranscriptScanTests(unittest.TestCase):
             self.fleet(td, *args, "0", code=1)
             self.fleet(td, *args, "101", code=2)
 
+    def test_paired_coverage_checks_both_periods_after_renames(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "thin", 0, 1)
+            self.save_counts(td, "enough", 0, 4)
+            args = ["--prior", "old", "thin", "--site", "B", "enough", "--rename-site", "old", "B",
+                    "--min-site-coverage", "80", "--matched-queue"]
+            self.assertNotIn("paired_coverage", self.fleet(td, *args))
+            report = self.fleet(td, *args, "--min-paired-coverage", "80", code=1)
+            coverage = report["paired_coverage"]
+            self.assertEqual(coverage["prior"]["below"], ["B"])
+            self.assertEqual(coverage["prior"]["usable_percent"], {"B": 50})
+            self.assertEqual(coverage["current"]["usable_percent"], {"B": 80})
+            self.assertEqual(report["matched_queue"]["included"], ["B"])
+            self.fleet(td, *args, "--min-paired-coverage", "50")
+            self.save_counts(td, "thin", 0, 2)
+            self.fleet(td, *args, "--min-paired-coverage", "66.666667", code=1)
+            self.fleet(td, *args, "--min-paired-coverage", "66.666666")
+            self.save_counts(td, "enough", 0, 4, ok=False)
+            self.fleet(td, *args, "--min-paired-coverage", "50", code=1)
+
+    def test_paired_coverage_requires_a_denominator_on_each_side(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "one", 0, 4)
+            self.save_counts(td, "two", 0, 1)
+            empty = dict(user_rows=0, usable=0, blank=0, nontext=0, background=0, queued=0)
+            (Path(td) / "empty").write_text(json.dumps(dict(current=empty, ok=True)), encoding="utf-8")
+            args = ["--prior", "A", "one", "--prior", "B", "empty", "--site", "B", "two", "--site", "C", "one"]
+            check = self.fleet(td, *args, "--min-paired-coverage", "80", code=1)["paired_coverage"]
+            self.assertEqual(check["prior"]["unavailable"], ["B", "C"])
+            self.assertEqual(check["current"]["unavailable"], ["A"])
+            self.assertEqual(check["current"]["below"], ["B"])
+            self.fleet(td, *args, "--min-paired-coverage", "0", code=1)
+            self.fleet(td, "--site", "A", "one", "--min-paired-coverage", "80", code=2)
+            self.fleet(td, *args, "--min-paired-coverage", "101", code=2)
+
     def test_standardized_queue_controls_for_volume_mix(self):
         with tempfile.TemporaryDirectory() as td:
             for name, queued, usable in (("a0", 8, 10), ("b0", 18, 90), ("a", 63, 90), ("b", 1, 10)):
