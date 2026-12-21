@@ -45,6 +45,39 @@ class TranscriptScanTests(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def test_matched_queue_uses_each_period_volume_and_excludes_empty_pairs(self):
+        with tempfile.TemporaryDirectory() as td:
+            for name, q, n in (("a0", 1, 10), ("a", 2, 10), ("b0", 0, 10), ("b", 7, 20),
+                               ("lost", 90, 90), ("new", 0, 90), ("zero", 0, 0)):
+                self.save_counts(td, name, q, n)
+            args = ["--prior", "Old", "a0", "--prior", "B", "b0", "--site", "A", "a", "--site", "B", "b",
+                    "--rename-site", "Old", "A", "--prior", "X", "lost", "--site", "Y", "new"]
+            result = self.fleet(td, *args, "--matched-queue")
+            summary = result.pop("matched_queue")
+            self.assertEqual(result, self.fleet(td, *args))
+            self.assertEqual(summary["included"], ["A", "B"])
+            self.assertEqual(summary["excluded"], ["X", "Y"])
+            self.assertEqual(summary["prior"], {"queued": 1, "usable": 20, "percent": 5})
+            self.assertEqual(summary["current"], {"queued": 9, "usable": 30, "percent": 30})
+            self.assertEqual(summary["shift_points"], 25)
+            no_pair = self.fleet(td, "--prior", "A", "a0", "--site", "A", "zero", "--matched-queue", code=1)
+            self.assertIsNone(no_pair["matched_queue"]["shift_points"])
+            self.fleet(td, "--site", "A", "a", "--matched-queue", code=2)
+
+    def test_site_coverage_compares_before_rounding_and_keeps_other_checks(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "partial", 1, 2)
+            self.save_counts(td, "large", 0, 99)
+            args = ["--site", "A", "partial", "--site", "B", "large", "--min-site-coverage"]
+            self.fleet(td, *args, "66.666666")
+            report = self.fleet(td, *args, "66.666667", code=1)
+            self.assertEqual(report["site_coverage"]["below"], ["A"])
+            self.assertEqual(report["site_coverage"]["usable_percent"]["A"], 66.666667)
+            self.fleet(td, *args, "0", "--queue-ceiling", "0", code=1)
+            self.save_counts(td, "large", 0, 99, ok=False)
+            self.fleet(td, *args, "0", code=1)
+            self.fleet(td, *args, "101", code=2)
+
     def test_standardized_queue_controls_for_volume_mix(self):
         with tempfile.TemporaryDirectory() as td:
             for name, queued, usable in (("a0", 8, 10), ("b0", 18, 90), ("a", 63, 90), ("b", 1, 10)):
