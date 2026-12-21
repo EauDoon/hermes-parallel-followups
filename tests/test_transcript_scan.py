@@ -45,6 +45,34 @@ class TranscriptScanTests(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def test_volume_mix_can_hide_a_rate_increase_after_site_changes(self):
+        with tempfile.TemporaryDirectory() as td:
+            for name, q, n in (("a", 72, 90), ("b", 1, 10), ("c", 9, 10), ("d", 18, 90), ("gone", 1, 1)):
+                self.save_counts(td, name, q, n)
+            args = ["--prior", "old", "a", "--prior", "B", "b", "--prior", "X", "gone", "--matched-queue"]
+            result = self.fleet(td, *args, "--site", "A", "c", "--site", "B", "d", "--rename-site", "old", "A")
+            pair = result["matched_queue"]
+            self.assertTrue(pair["direction_reversed"])
+            self.assertEqual(pair["rate_effect_points"], 10)
+            self.assertEqual(pair["mix_effect_points"], -56)
+            self.assertEqual(pair["shift_points"], -46)
+            same = self.fleet(td, *args, "--site", "B", "b")["matched_queue"]
+            self.assertIs(same["direction_reversed"], False)
+            empty = self.fleet(td, *args, "--site", "Y", "b", code=1)["matched_queue"]
+            self.assertIsNone(empty["direction_reversed"])
+
+    def test_resolving_unknown_rows_can_prove_either_side_of_a_limit(self):
+        with tempfile.TemporaryDirectory() as td:
+            counts = dict(queued=3, background=3, usable=6, user_rows=10, blank=3, nontext=1)
+            (Path(td) / "partial").write_text(json.dumps(dict(ok=True, current=counts)), encoding="utf-8")
+            for cap, meet, exceed in (("29.99", None, 0), ("30", 4, 1), ("50", 2, 3),
+                                      ("69.999999", 1, 4), ("70", 0, None)):
+                result = self.fleet(td, "--site", "A", "partial", "--queue-ceiling", cap,
+                                    "--site-queue-ceiling", cap, code=0 if meet == 0 else 1)
+                for row in [result["queue_ceiling"], result["site_queue_ceilings"]["A"]]:
+                    self.assertEqual(row["background_needed_to_meet"], meet)
+                    self.assertEqual(row["queued_needed_to_exceed"], exceed)
+
     def test_matched_queue_uses_each_period_volume_and_excludes_empty_pairs(self):
         with tempfile.TemporaryDirectory() as td:
             for name, q, n in (("a0", 1, 10), ("a", 2, 10), ("b0", 0, 10), ("b", 7, 20),
