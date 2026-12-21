@@ -166,7 +166,8 @@ def _queue_ceiling(row, limit):
     return result
 
 
-def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None):
+def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
+                 site_queue_ceiling=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
@@ -198,6 +199,10 @@ def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None)
         bounds = _queue_ceiling(report["current"], queue_ceiling)
         report["queue_ceiling"] = bounds
         report["ok"] = report["ok"] and bounds["decision"] == "met"
+    if site_queue_ceiling is not None:
+        by_site = {key: _queue_ceiling(row, site_queue_ceiling) for key, row in sites.items()}
+        report["site_queue_ceilings"] = by_site
+        report["ok"] = report["ok"] and all(row["decision"] == "met" for row in by_site.values())
     return report
 
 
@@ -209,12 +214,14 @@ def main():
                         help="compare queued share at the prior mix of usable site volumes")
     parser.add_argument("--queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require queue share within the limit even if all excluded user rows queued")
+    parser.add_argument("--site-queue-ceiling", type=_limit, metavar="PERCENT",
+                        help="require each current site to meet the queue ceiling independently")
     args = parser.parse_args()
     if args.standardize_queue and not args.prior:
         parser.error("--standardize-queue requires --prior")
     try:
         result = fleet_report(args.site, args.prior, standardize_queue=args.standardize_queue,
-                              queue_ceiling=args.queue_ceiling)
+                              queue_ceiling=args.queue_ceiling, site_queue_ceiling=args.site_queue_ceiling)
     except (ValueError, OSError, RecursionError):
         parser.error("expected readable scan JSON with consistent counts and distinct labels and files per snapshot")
     print(json.dumps(result, sort_keys=True))
