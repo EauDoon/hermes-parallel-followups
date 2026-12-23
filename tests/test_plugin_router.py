@@ -107,7 +107,8 @@ def start(router, task="bg_1"):
 def test_only_busy_plain_text():
     for changes, gateway, expected in (
             ({}, {}, "parallel"),
-            ({"busy": False}, {}, None),
+            ({"busy": False}, {"running": False}, None),
+            ({"busy": None}, {}, "parallel"),  # the running turn came from the queue
             ({"internal": True}, {}, None),
             ({"text": "/status"}, {}, None),
             ({"text": "  "}, {}, None),

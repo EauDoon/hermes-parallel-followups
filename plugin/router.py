@@ -174,8 +174,13 @@ class Router:
         if absent:
             raise HostChanged("this Hermes does not give plugins %s (plugins.isolation: host, "
                               "or an unsupported version)" % absent[0])
-        # Hermes sets this on a message that arrives while a turn of its chat runs.
-        if getattr(event, "_busy_observed", None) is not True or getattr(event, "internal", False):
+        if getattr(event, "internal", False):
+            return None
+        # Hermes marks a message that arrives during a turn, but not the first
+        # one after a turn that itself came from the queue.
+        source = event.source
+        session_key = gateway._session_key_for_source(source)
+        if getattr(event, "_busy_observed", None) is not True and not gateway._is_session_running(session_key):
             return None
         text = event.text if isinstance(event.text, str) else ""
         if not text.strip() or text.lstrip().startswith("/"):
@@ -183,7 +188,6 @@ class Router:
         settings = self.settings()
         if settings["mode"] == "off":
             return "routing is off"
-        source = event.source
         if not gateway._is_user_authorized_for_source(source):
             return "sender is not authorized"
         if getattr(source, "is_bot", False):
@@ -202,7 +206,6 @@ class Router:
             verdict = classify(text)
             if not verdict.independent:
                 return verdict.reason
-        session_key = gateway._session_key_for_source(source)
         blocked = self._blocked(event, gateway, source, session_key)
         if blocked:
             return blocked
