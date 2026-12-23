@@ -31,7 +31,7 @@ SLOW = "Write the long quarterly report about otters"
 
 class Model(BaseHTTPRequestHandler):
     """OpenAI-compatible server. A SLOW request waits until the test releases it."""
-    release = threading.Event()
+    release, release_last = threading.Event(), threading.Event()
     seen = []
 
     def log_message(self, *_):
@@ -50,7 +50,7 @@ class Model(BaseHTTPRequestHandler):
         if body.get("tools"):
             Model.seen.append(entry)
         if last.startswith(SLOW):
-            Model.release.wait(60)
+            (Model.release_last if "after that" in last else Model.release).wait(60)
         answer = "ANSWER<%s>" % last.split("\n")[0][:60]
         if not body.get("stream"):
             return self._json({"id": "x", "object": "chat.completion", "model": "fake", "choices": [
@@ -223,6 +223,19 @@ async def main(port):
     await say("thanks a lot for the help")
     check("the hand-back happens once", await until(lambda: asked("thanks a lot"))
           and question not in asked("thanks a lot")[0]["last"], Model.seen[-1]["last"])
+
+    # 7. The running turn itself came from the queue.
+    Model.release.clear()
+    await until(lambda: shown("thanks a lot"))
+    await say(SLOW + " again", chat="third")
+    await say(SLOW + " after that", chat="third")
+    await until(lambda: asked(SLOW + " again"))
+    Model.release.set()
+    check("the queued turn is running", await until(lambda: asked(SLOW + " after that")))
+    await say("why is the sky blue during the day", chat="third")
+    check("a follow-up to a queued turn is answered now", await until(
+        lambda: shown("why is the sky blue"), 8) and not shown(SLOW + " after that"), sent[-3:])
+    Model.release_last.set()
 
 
 if __name__ == "__main__":

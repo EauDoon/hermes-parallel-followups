@@ -110,7 +110,7 @@ python3 tests/run_offline.py        # needs only Python 3.10 or later
 python3 tests/e2e_plugin.py         # needs an installed Hermes
 ```
 
-The second command starts a real Hermes gateway with its Discord adapter and a stand-in model on your machine, and checks 19 behaviours. No live chat service or paid model is part of the tests. CI runs it on Hermes v1.0.0 and v1.0.8 for each change, and every Monday on the latest release.
+The second command starts a real Hermes gateway with its Discord adapter and a stand-in model on your machine, and checks 21 behaviours. No live chat service or paid model is part of the tests. CI runs it on Hermes v1.0.0 and v1.0.8 for each change, and every Monday on the latest release.
 
 ## License
 
