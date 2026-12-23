@@ -68,7 +68,7 @@ display:
 | v0.22.3 and later | Both installers refuse the moved patch sites. The first patch is no longer needed: the gateway's own queue keeps follow-ups separate. |
 | Other revisions | Unverified. A recognized source layout does not establish runtime compatibility. Never bypass an anchor failure. |
 
-A successful preflight does not lock files or reserve storage. Inspectors return exit 2 for incompatible targets or arguments and 3 for staging, compile, recovery or target-change failures. [Exact installer commands and status tokens](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#quick-start).
+A successful preflight does not lock files or reserve storage. Inspectors return exit 2 for incompatible targets or arguments and 3 for staging, compile, recovery or target-change failures. [Exact installer commands and status tokens](https://github.com/EauDoon/hermes-parallel-followups/blob/1cc4cccc9478382499a12bddd9c250d8ecba34e2/README.md#quick-start).
 
 ## Reverse and recover
 
@@ -81,4 +81,4 @@ python3 patches/apply_debounce_fifo_patch.py /path/to/hermes/gateway/platforms/b
 python3 patches/apply_busy_overflow_router_patch.py /path/to/hermes/gateway/run.py --reverse
 ```
 
-Restart the gateway. Backups are next to each source file (`*.bak-pre-debouncefifo` and `*.bak-pre-overflowrouter`). Each copy kind has eight slots. The installer reuses identical bytes but will not overwrite a different backup. If reversal refuses, inspect `--status` and compare hashes before recovering anything by hand. Never copy a backup over unrelated changes. [Backup and upgrade details](https://github.com/EauDoon/hermes-parallel-followups/blob/c7d938a083a05c242c9d19d34e0f330fd25a3343/README.md#reverse-and-recover).
+Restart the gateway. Backups are next to each source file (`*.bak-pre-debouncefifo` and `*.bak-pre-overflowrouter`). Each copy kind has eight slots. The installer reuses identical bytes but will not overwrite a different backup. If reversal refuses, inspect `--status` and compare hashes before recovering anything by hand. Never copy a backup over unrelated changes. [Backup and upgrade details](https://github.com/EauDoon/hermes-parallel-followups/blob/1cc4cccc9478382499a12bddd9c250d8ecba34e2/README.md#reverse-and-recover).
