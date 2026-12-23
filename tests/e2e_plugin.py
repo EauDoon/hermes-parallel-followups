@@ -164,6 +164,7 @@ async def main(port):
     question = "what is the boiling point of water at high altitude"
     dependent = "make the second paragraph shorter"
     await say(question)
+    await until(lambda: shown(question), 10)  # a slow host could join the two messages
     await say(dependent)
     if "--host" in sys.argv:  # plugins.isolation: host hides the gateway from plugins
         await say("/parallel")

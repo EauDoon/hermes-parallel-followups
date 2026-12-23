@@ -121,6 +121,7 @@ def test_only_busy_plain_text():
             ({"reply_to_message_id": "9", "thread": "t1", "raw_message": {
                 "m.relates_to": {"is_falling_back": True}}}, {}, "parallel"),  # a Matrix thread
             ({"channel_context": "[Ana] prices went up"}, {}, "carries channel messages"),
+            ({"channel_prompt": "x" * 2000}, {}, "chat has a long channel prompt"),
             ({"text": "make it shorter"}, {}, "not a plain question"),
             ({}, {"allowed": False}, "sender is not authorized"),
             ({}, {"mode": "interrupt"}, "chat is not in queue mode"),
@@ -145,9 +146,10 @@ def test_paused_and_changed_hosts():
         router, _ = make()
         assert router.on_message(event(), host, Store()) is None
         assert "cannot run here" in router.command()
-    unmutable = Gateway()
-    unmutable._mute_drops = None
-    assert make()[0].on_message(event(), unmutable, Store()) == REWRITE
+    older = Gateway()  # Hermes v0.23 has everything but this
+    older._mute_drops = None
+    router, _ = make()
+    assert router.on_message(event(), older, Store()) is None and "cannot run here" in router.command()
 
     class Broken(Gateway):
         def _is_session_running(self, key):
@@ -263,12 +265,24 @@ def test_context():
     router.on_message(event(), Gateway(), Store())
     assert "SECRET" not in start(router)["context"]
 
+    # The rules of the channel apply, also when the chat itself is hidden.
+    for limit in (12, 0):
+        router, _ = make(context_messages=limit)
+        router.on_message(event(channel_prompt="Answer in Spanish"), Gateway(), Store(history))
+        assert "Follow them:\nAnswer in Spanish" in start(router)["context"]
+    # A member's name in front of a group message is not a notice.
+    router, _ = make()
+    router.before_model(session_id="sid:one", task_id="t", user_message="[DAVE] write the travel plan")
+    router.on_message(event(), Gateway(), Store([{"role": "user", "content": "[DAVE] our budget is 5000"}]))
+    context = start(router)["context"]
+    assert "budget is 5000" in context and "travel plan" in context
+
     # Bounded, and an unreadable history is not fatal.
     long = [{"role": "user", "content": "x" * 5000 + str(n)} for n in range(60)]
     for history in (long, ["broken"], []):
         router, _ = make(context_messages=50)
         router.before_model(session_id="sid:one", task_id="t", user_message="y" * 9000)
-        router.on_message(event(), Gateway(), Store(history))
+        router.on_message(event(channel_prompt="p" * 1200), Gateway(), Store(history))
         assert 0 < len(start(router)["context"]) < 10000
 
 
