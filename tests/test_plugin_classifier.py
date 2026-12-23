@@ -36,7 +36,12 @@ def main():
                  "what is the capi\u0301tal of France toda\u0336y", "что такое квантовый компьютер и как он работает",
                  "/stop", "a" * 100000,
                  "can you compare Postgres with MySQL and create a document",
-                 "explain how DNS caching works, then add notes to Notion"):
+                 "explain how DNS caching works, then add notes to Notion",
+                 "do not use bullet formatting anywhere", "do use British English spelling throughout",
+                 "when writing conclusions mention competitor pricing", "tell me once Atlas deployment finishes",
+                 "have a look at competitor pricing pages", "What does the API return for missing users?",
+                 "why did the CI job fail on Windows", "what did the Q3 report say about churn",
+                 "what does the Atlas Report say about churn"):
         assert not classify(text).independent, ascii(text)
     # Typographic quotes and a gateway timestamp do not change the answer.
     assert classify("what\u2019s the difference between tcp and udp").independent

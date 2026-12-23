@@ -35,7 +35,7 @@ display:
 | "How do noise cancelling headphones work?" | Answered now, beside the task |
 | "Make the second summary shorter" | Waits: it asks for a change |
 | "Is it finished yet?" | Waits: it is about the task |
-| A command, file, voice note or reply | Hermes handles it as usual |
+| A command, file, voice note, reply, or a mention that carries channel messages | Hermes handles it as usual |
 | Anything, while Hermes waits for your answer to its own question | Waits: it may be that answer |
 
 A follow-up that runs now goes through Hermes's own `/bg` command. Hermes checks the sender and starts the run, exactly as if you had typed `/bg` yourself. The plugin adds what `/bg` lacks:

@@ -17,6 +17,7 @@ Any doubt, error or missing host function leaves the message in the queue.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import Counter
@@ -43,7 +44,7 @@ DEFAULTS = {
 LIMITS = {"max_per_session": (0, 32), "max_total": (0, 128), "context_messages": (0, 50)}
 
 UNCLAIMED_SECONDS = 120  # /bg was refused, or the gateway stopped before it began
-LIFETIME_SECONDS = 3600  # a run whose end was never reported must not hold a slot for ever
+LIFETIME_SECONDS = 6 * 3600  # a run whose end was never reported must not hold a slot for ever
 MESSAGE_CHARS = 1200
 CONTEXT_CHARS = 7000  # Hermes moves hook context above 10,000 characters to a file
 ANSWER_CHARS = 1500
@@ -54,6 +55,10 @@ SESSIONS_KEPT = 256
 # Host functions the router calls. Without all of them it never routes.
 NEEDED = ("_session_key_for_source", "_effective_busy_input_mode", "_is_session_running",
           "_is_user_authorized_for_source", "_check_slash_access", "_peek_session_state")
+
+
+# Hermes stores its own notices as user messages, some with command output.
+NOTICE = re.compile(r"\[[A-Z]{4,}\b")
 
 
 class HostChanged(Exception):
@@ -182,6 +187,8 @@ class Router:
         kind = getattr(event, "message_type", None)
         if getattr(event, "media_urls", None) or getattr(kind, "value", "text") != "text":
             return "has an attachment"
+        if getattr(event, "channel_context", None):
+            return "carries channel messages"  # /bg forwards the text only
         if self._is_reply(event):
             return "replies to a message"
         if settings["mode"] == "independent":
@@ -266,10 +273,11 @@ class Router:
         """Tie a started /bg run to its reservation. None for a /bg the user typed."""
         run = _current.get()
         with self._lock:
-            self._expire()
-            if run is None or run.task_id or not any(run is other for other in self.state.runs):
+            if run is None or run.task_id:
                 return None
             run.task_id, run.born = task_id, self._clock()
+            if not any(run is other for other in self.state.runs):
+                self.state.runs.append(run)  # it took longer than UNCLAIMED_SECONDS to start
             return run
 
     # Turns
@@ -282,8 +290,9 @@ class Router:
         if not session_id:
             return None
         with self._lock:
+            text = clip(plain_text(user_message), MESSAGE_CHARS)
             self.state.running.pop(session_id, None)
-            self.state.running[session_id] = clip(plain_text(user_message), MESSAGE_CHARS)
+            self.state.running[session_id] = "(an automatic notice)" if NOTICE.match(text) else text
             while len(self.state.running) > SESSIONS_KEPT:
                 del self.state.running[next(iter(self.state.running))]
             answers = self.state.answers.pop(session_id, None)
@@ -324,7 +333,9 @@ class Router:
         for message in reversed(history or []):
             role = message.get("role") if isinstance(message, dict) else None
             words = clip(plain_text(message.get("content")), MESSAGE_CHARS) if role in ("user", "assistant") else ""
-            if not words or (role == "user" and words == running):
+            if not words or message.get("_compressed_summary"):
+                continue
+            if role == "user" and (words == running or message.get("display_kind") or NOTICE.match(words)):
                 continue
             used += len(words)
             if len(lines) >= limit or used > CONTEXT_CHARS - MESSAGE_CHARS:
@@ -337,10 +348,10 @@ class Router:
         answer = plain_text(assistant_response).strip()
         if not answer or not str(task_id).startswith("bg_") or not self.settings()["hand_back"]:
             return
+        run = _current.get()
+        if run is None or run.task_id != task_id or not run.session_id:
+            return
         with self._lock:
-            run = next((r for r in self.state.runs if r.task_id == task_id), None)
-            if run is None or not run.session_id:
-                return
             kept = self.state.answers.setdefault(run.session_id, [])
             kept.append((clip(run.text, 400), clip(answer, ANSWER_CHARS)))
             del kept[:-ANSWERS_KEPT]
@@ -370,10 +381,8 @@ class Router:
     def command(self, args=""):
         """``/parallel [status | why <message>]``. Reports counts, never message text."""
         word, _, rest = (args or "").strip().partition(" ")
-        if word.lower() == "why" and rest.strip():
-            verdict = classify(rest)
-            return ("Runs in parallel: " if verdict.independent else "Waits in the queue: ") + verdict.reason
-        if word.lower() not in ("", "status"):
+        why = word.lower() == "why" and rest.strip()
+        if not why and word.lower() not in ("", "status"):
             return "Usage: /parallel [status | why <message>]"
         settings = self.settings()
         with self._lock:
@@ -381,6 +390,11 @@ class Router:
             active, counts, problem = len(self.state.runs), Counter(self.state.counts), self.state.problem
         if problem:
             return "Parallel follow-ups cannot run here: %s. Messages stay in the queue." % problem
+        if why:
+            verdict = classify(rest)
+            runs, reason = {"off": (False, "routing is off"), "all": (True, "mode is all")}.get(
+                settings["mode"], verdict)
+            return ("Runs in parallel: " if runs else "Waits in the queue: ") + reason
         parallel = counts.pop("parallel", 0)
         lines = ["Parallel follow-ups: %s (limit %s for each chat, %s in total)" % (
             {"independent": "on", "all": "on for every follow-up", "off": "off"}[settings["mode"]],
