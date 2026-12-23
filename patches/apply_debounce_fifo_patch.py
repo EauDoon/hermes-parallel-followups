@@ -25,7 +25,7 @@ Usage: apply_debounce_fifo_patch.py [/opt/hermes/gateway/platforms/base.py]
 """
 import ast, sys, py_compile, os, stat, tempfile, argparse, hashlib, difflib
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 # The one upstream revision these patches are verified against, and the
 # sha256 of its gateway/platforms/base.py. --status compares the reconstructed

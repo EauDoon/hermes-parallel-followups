@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """--status reports what an operator used to work out by hand, and writes nothing.
 
-The README asked operators to compare the installed file with every recovery
+The guide asked operators to compare the installed file with every recovery
 copy, record hashes, and work out which generation holds the intended source.
 Full recovery slots showed up only when a write aborted, and nothing said
 whether a file was the one supported Hermes revision. --status prints a

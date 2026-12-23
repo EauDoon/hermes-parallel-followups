@@ -1,0 +1,37 @@
+manifest_version: 2
+api_version: 1
+name: parallel-followups
+version: 2.0.0
+description: Answers self-contained follow-ups while Hermes is still working on the last message.
+author: EauDoon
+license: MIT
+homepage: https://github.com/EauDoon/hermes-parallel-followups
+tags: [gateway, messaging, concurrency]
+provides_hooks:
+  - pre_gateway_dispatch
+  - pre_llm_call
+  - post_llm_call
+  - on_session_end
+  - on_human_input_request
+  - on_human_input_resolved
+config_schema:
+  mode:
+    type: string
+    default: independent
+    description: "independent, all or off. all sends every plain follow-up to a parallel run."
+  max_per_session:
+    type: integer
+    default: 2
+    description: "Parallel runs one chat may have at a time, 0 to 32."
+  max_total:
+    type: integer
+    default: 8
+    description: "Parallel runs across all chats, 0 to 128."
+  context_messages:
+    type: integer
+    default: 12
+    description: "Recent chat messages a parallel run may read, 0 to 50. 0 sends none."
+  hand_back:
+    type: boolean
+    default: true
+    description: "Give the main chat each parallel answer at its next turn."

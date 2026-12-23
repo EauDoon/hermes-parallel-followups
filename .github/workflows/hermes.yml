@@ -1,0 +1,67 @@
+name: Plugin on a real Hermes gateway
+# Installs a Hermes release and drives the plugin through its gateway with a
+# local stand-in model. Pull requests test the pinned oldest and newest known
+# releases. The weekly run tests the latest release, so a Hermes change that
+# breaks the plugin shows up here before a user reports it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  gateway:
+    name: gateway (Hermes ${{ matrix.hermes }})
+    # This job runs upstream code. It has a read-only token and no secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        hermes: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["latest"]' || '["v1.0.0", "v1.0.8"]') }}
+        include:
+          - hermes: v1.0.0
+            sha: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d
+          - hermes: v1.0.8
+            sha: a6a705983d77be85fa50121eb5f7768f4f6c321d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Fetch Hermes
+        env:
+          SHA: ${{ matrix.sha }}
+        run: |
+          repo=https://github.com/NousResearch/hermes-agent
+          if [ -z "$SHA" ]; then
+            tag=$(git ls-remote --tags --refs "$repo" 'v*' | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+$' | sort -V | tail -1)
+            echo "Latest release: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+            SHA="refs/tags/$tag"
+          fi
+          git init -q "$RUNNER_TEMP/hermes"
+          cd "$RUNNER_TEMP/hermes"
+          git fetch -q --depth 1 "$repo" "$SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Hermes %H'
+      - name: Install its locked dependencies
+        run: |
+          python -m pip install -q uv==0.11.31
+          cd "$RUNNER_TEMP/hermes"
+          uv sync -q --frozen --no-dev --no-install-project --python "$(command -v python)"
+      - name: Drive the plugin through the gateway
+        env:
+          PYTHONSAFEPATH: '1'
+        run: |
+          cd "$RUNNER_TEMP/hermes"
+          export PYTHONPATH="$PWD"
+          .venv/bin/python "$GITHUB_WORKSPACE/tests/e2e_plugin.py" --install
+          .venv/bin/python "$GITHUB_WORKSPACE/tests/e2e_plugin.py" --host
