@@ -30,7 +30,7 @@ class Verdict(NamedTuple):
 
 QUESTION_OPENERS = frozenset(
     "what whats why how who whos when where which whose is are was were does did do can could should will would has have had "
-    "tell explain compare describe define any".split())
+    "tell explain compare describe define".split())
 
 STOP_WORDS = frozenset(
     "the a an and or of to in on at for is are was were be been do does did so as by from "
@@ -69,9 +69,17 @@ _WORK_NOUNS = (
     "transcript|trip|upload|vendors?|version|video|website|workflow")
 _CLEARING_PREPOSITION = r"(?!\s+(?:of|for|from|in|on|to|at|with|between|about|behind|during)\b)"
 
+_START = r"(?:^|[?!.;]\s+|\n)\s*"
 # (reason, pattern). The first match names the reason; order is for the reader.
 _RULES = tuple((reason, re.compile(pattern, re.I)) for reason, pattern in (
     ("quotes or replies to a message", r"^\s*\[replying\s+to|^\s*>"),
+    ("gives an instruction", (
+        # "when you finish, ..." and "do not ..." only look like questions.
+        _START + r"(?:when|where)\s+(?!(?:is|are|was|were|do|does|did|will|would|can|could|should|has|have|had|to)\b)"
+        r"|" + _START + r"do\s+(?:not|include|use|keep|make|mention|add|avoid|ignore|leave|put|try|check|"
+        r"remember|consider|focus|start|stop|write|give|show|take|set|skip|cover|cite|assume)\b"
+        r"|" + _START + r"have\s+(?:a|an|the|another)\b"
+        r"|\btell\s+me\s+(?:when|once|if|as\s+soon)\b")),
     ("points into a list", (
         r"\(\s*(?:\d+|[a-d])\s*\)|#\d"
         r"|\b(?:option|point|part|step|item|version)\s*\d"
@@ -150,7 +158,9 @@ _WH_CONTRACTION = re.compile(r"\b(what|where|when|who|why|how)'s\b", re.I)
 _TIMESTAMP = re.compile(
     r"^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? [+-]\d{2}(?::?\d{2})?\]\s*")
 # "the Berlin Wall" is a name, so it says which one.
-_PROPER_NAME = re.compile(r"\b[Tt]he\s+(?=[A-Z])")
+# "the API" and "the Atlas Report" do not.
+_PROPER_NAME = re.compile(
+    r"\b[Tt]he\s+(?=[A-Z][a-z])(?!(?:[\w'-]+\s+){0,3}(?:" + _WORK_NOUNS + "|" + _WORK_NOUNS.title() + r")\b)")
 _TIME_IDIOM = re.compile(r"\b(?:these|those)\s+days\b", re.I)
 _SENTENCE_BREAK = re.compile(r"[?!.;]\s+|\n+")
 _WORD = re.compile(r"[a-z0-9']+")

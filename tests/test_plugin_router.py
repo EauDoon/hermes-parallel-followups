@@ -120,6 +120,7 @@ def test_only_busy_plain_text():
             ({"reply_to_message_id": "t1", "thread": "t1"}, {}, "parallel"),  # a Slack thread
             ({"reply_to_message_id": "9", "thread": "t1", "raw_message": {
                 "m.relates_to": {"is_falling_back": True}}}, {}, "parallel"),  # a Matrix thread
+            ({"channel_context": "[Ana] prices went up"}, {}, "carries channel messages"),
             ({"text": "make it shorter"}, {}, "not a plain question"),
             ({}, {"allowed": False}, "sender is not authorized"),
             ({}, {"mode": "interrupt"}, "chat is not in queue mode"),
@@ -184,6 +185,16 @@ def test_slots():
     assert router.on_message(event(chat="three"), gateway, store) is None
     router.on_turn_end(session_id="bg_1", task_id="bg_1")
     assert router.on_message(event(chat="three"), gateway, store)
+    # A slow start and a long run still count and still hand back their answer.
+    router, clock = make(max_per_session=1)
+    router.on_message(event(), gateway, store)
+    clock.now = router_module.UNCLAIMED_SECONDS + 1
+    router.command()
+    assert not router.state.runs and "context" in start(router) and len(router.state.runs) == 1
+    clock.now += 2 * router_module.LIFETIME_SECONDS
+    router.command()
+    router.after_model(task_id="bg_1", assistant_response="late answer")
+    assert router.state.answers["sid:one"]
     assert make(max_per_session=0)[0].on_message(event(), gateway, store) is None
 
 
@@ -210,7 +221,10 @@ def test_open_question_blocks():
 def test_context():
     history = [{"role": "system", "content": "SECRET SYSTEM"}, {"role": "user", "content": "my cat is called Miso"},
                {"role": "assistant", "content": [{"type": "text", "text": "Nice name"}], "tool_calls": []},
-               {"role": "tool", "content": "SECRET TOOL OUTPUT"}, {"role": "user", "content": "write the report"}]
+               {"role": "tool", "content": "SECRET TOOL OUTPUT"},
+               {"role": "user", "content": "SECRET NOTICE", "display_kind": "internal_notification"},
+               {"role": "user", "content": "[IMPORTANT: Background process p1 matched SECRET]"},
+               {"role": "user", "content": "SECRET SUMMARY", "_compressed_summary": True}, {"role": "user", "content": "write the report"}]
     router, _ = make()
     router.before_model(session_id="sid:one", task_id="t", user_message="write the report")
     router.on_message(event(), Gateway(), Store(history))
@@ -243,6 +257,11 @@ def test_context():
     context = start(router)["context"]
     assert "Miso" not in context and "write the report" not in context
     assert "You cannot see the chat" in context and "below" not in context
+
+    router, _ = make()
+    router.before_model(session_id="sid:one", task_id="t", user_message="[IMPORTANT: process p1 printed SECRET]")
+    router.on_message(event(), Gateway(), Store())
+    assert "SECRET" not in start(router)["context"]
 
     # Bounded, and an unreadable history is not fatal.
     long = [{"role": "user", "content": "x" * 5000 + str(n)} for n in range(60)]
@@ -280,6 +299,8 @@ def test_command():
     assert "1 in parallel, 1 queued" in status and "Running now: 1" in status and QUESTION not in status
     assert router.command("why " + QUESTION).startswith("Runs in parallel")
     assert router.command("why make it shorter").startswith("Waits in the queue")
+    assert make(mode="all")[0].command("why make it shorter").startswith("Runs in parallel")
+    assert make(mode="off")[0].command("why " + QUESTION).startswith("Waits in the queue")
     assert router.command("nonsense").startswith("Usage") and router.command("why").startswith("Usage")
 
 

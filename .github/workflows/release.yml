@@ -71,7 +71,8 @@ jobs:
         # gh ignores --target when the tag exists, so the release would carry
         # files from another commit than the one the tag names.
         run: |
-          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+          found=$(git ls-remote --tags origin "refs/tags/$TAG") # fails the step on an error
+          if [ -n "$found" ]; then
             echo "::error::$TAG exists already. Re-run the workflow run of that tag instead."
             exit 1
           fi
