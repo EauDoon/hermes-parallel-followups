@@ -8,6 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = (
+    "test_plugin_classifier.py", "test_plugin_router.py", "test_page.py",
     "test_classifier.py", "test_router.py", "test_router_lifecycle.py",
     "test_patch_installers.py", "test_patch_workflows.py", "test_transcript_scan.py",
     "test_validate_upstream.py", "test_debounce_flush.py", "test_installer_parity.py",
@@ -66,7 +67,7 @@ def unencoded_text_io(tree):
 
 def main():
     unencoded = []
-    for directory in (ROOT / "patches", ROOT / "tests"):
+    for directory in (ROOT / "plugin", ROOT / "patches", ROOT / "tests"):
         for source in sorted(directory.glob("*.py")):
             tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
             name = source.relative_to(ROOT).as_posix()

@@ -22,7 +22,7 @@ Usage: apply_busy_overflow_router_patch.py [/opt/hermes/gateway/run.py]
 """
 import ast, sys, py_compile, os, stat, tempfile, argparse, hashlib, difflib
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 # The one upstream revision these patches are verified against, and the
 # sha256 of its gateway/run.py. --status compares the reconstructed
@@ -58,7 +58,7 @@ the next slot is taken (a fresh install or an uninstall reuses one that is
 identical), and a write that finds all eight taken aborts with exit 3.
 
 The router is off until display.busy_overflow_background is set to
-independent or all in the gateway config. See the README for the limits.
+independent or all in the gateway config. See docs/SOURCE_PATCHES.md for the limits.
 """
 
 parser = argparse.ArgumentParser(

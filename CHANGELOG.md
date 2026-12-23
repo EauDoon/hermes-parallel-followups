@@ -1,20 +1,46 @@
 # Changelog
 
-All notable changes to the two installers are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) as the README's "Versioning and releases" section applies it to the installer contract. Release headings use ISO dates (YYYY-MM-DD), as the format requires.
+All notable changes to the plugin, the source patches and the offline tools are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) as the README's "Versioning and releases" section applies it to the installer contract. Release headings use ISO dates (YYYY-MM-DD), as the format requires.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+The project is now a Hermes plugin. It works on current Hermes with one install command and edits no source. The two source patches stay for older checkouts.
+
+### Added
+
+- `plugin/`, a Hermes plugin that answers self-contained follow-ups while a turn is running. Install it with `hermes plugins install EauDoon/hermes-parallel-followups/plugin --enable`. It needs Hermes v1.0.0 or later.
+- A parallel run now receives the recent chat, and the main chat receives the parallel answer at its next turn. The source patch gives the background task no history.
+- `/parallel` shows what ran in parallel and why the rest waited. `/parallel why <message>` explains one message.
+- A stricter classifier, measured on 479 labelled synthetic messages in `tests/data/followups.jsonl`.
+- `tests/e2e_plugin.py`, which drives the plugin through a real Hermes gateway. CI runs it on Hermes v1.0.0 and v1.0.8, and every week on the latest release.
+- `docs/index.html`, an interactive page that shows a chat with and without the plugin and classifies any message you type.
+- The release workflow can be started from the Actions tab. Before, only a pushed tag could cut a release.
+
+### Changed
+
+- The README is about the plugin. The source patches moved to `docs/SOURCE_PATCHES.md`, the fleet and transcript tools to `docs/FLEET_TOOLS.md`.
+- `LICENSE` is one MIT text with both copyright lines, so GitHub can detect it.
+
 ### Fixed
+
+- `docs/CASE_STUDY.md` said Hermes v0.22.5 still merges follow-ups. A live gateway keeps them separate from v0.22.3 on.
+- The source router's documentation now states its measured error: it sends 84 of 108 context-dependent test messages to a task with no history.
+
+### Offline tools and source patches
+
+#### Fixed
 
 - Display empty membership groups as `(none)` so adding or removing a checkout named `none` is unambiguous.
 
 - Download the pinned public fixture from GitHub raw content so shared Contents API rate limits no longer interrupt local and CI validation.
 
-### Security
+#### Security
 
 - The pinned-source fetcher refuses conflicting or non-regular destinations and symlink output directories instead of overwriting or following them. Identical files are reused; missing files are created exclusively after all destination checks.
 
-### Added
+#### Added
 
 - Separate traffic mix from queue rate changes and show how many unclassified rows could settle a ceiling.
 
@@ -115,7 +141,7 @@ All notable changes to the two installers are recorded here. The format follows 
   older install had to be upgraded before it could be uninstalled. An edited
   or unknown block still aborts.
 
-### Changed
+#### Changed
 
 - The README opens with who needs the patches and a three-step install that
   checks both targets before anything is written. Step 3 says what the
@@ -141,7 +167,7 @@ All notable changes to the two installers are recorded here. The format follows 
   is out, which is when the workflow said the non-blocking job would be
   promoted.
 
-### Fixed
+#### Fixed
 
 - Rehearsal 2.4.1 checks the source and named recovery slots again after reading the fleet. A detected copy refresh now blocks the affected plan or fresh assessment and reports `input-changed`. A sequential canary and worker refresh could previously yield a passing assessment from file states that never coexisted.
 
@@ -227,5 +253,6 @@ First tagged release. Earlier work, up to pull request #52, shipped untagged fro
 - A class missing from the pinned fixture is reported as `VALIDATION_FAILED` naming the pin, not as a traceback.
 - The case study's stale and contradictory evidence, and the README's claim of unlimited upgrade generations: there are eight.
 
-[Unreleased]: https://github.com/EauDoon/hermes-parallel-followups/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/EauDoon/hermes-parallel-followups/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/EauDoon/hermes-parallel-followups/releases/tag/v2.0.0
 [1.0.0]: https://github.com/EauDoon/hermes-parallel-followups/releases/tag/v1.0.0

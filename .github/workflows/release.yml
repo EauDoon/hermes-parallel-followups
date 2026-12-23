@@ -1,18 +1,29 @@
 name: Release
-# Pushing an annotated vX.Y.Z tag on main publishes both installers and their
-# SHA256SUMS as a GitHub Release, with the CHANGELOG section as the notes.
+# Two ways to publish: push an annotated vX.Y.Z tag on main, or run this
+# workflow on main from the Actions tab, which creates the tag. Either way the
+# tag must match VERSION. The release holds both source patches and their
+# SHA256SUMS, with the CHANGELOG section as the notes. The plugin installs from
+# the repository itself.
 # verify runs upstream code (the pinned-source gate) with a read-only token.
 # publish holds the write token and runs only this repository's own scripts.
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to create on main, for example v2.0.0. It must match VERSION.'
+        required: true
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
   verify:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -21,11 +32,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # test_installer_generations.py reads the history of main
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Tag, VERSION, installers and CHANGELOG agree
-        run: python tests/check_version.py --tag "$GITHUB_REF_NAME"
+        run: python tests/check_version.py --tag "$TAG"
       - name: Offline suite
         run: python tests/run_offline.py
       - name: Pinned public source
@@ -45,7 +57,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Tag, VERSION, installers and CHANGELOG agree
-        run: python tests/check_version.py --tag "$GITHUB_REF_NAME"
+        run: python tests/check_version.py --tag "$TAG"
       - name: Release notes from CHANGELOG
         run: python tests/check_version.py --notes > "$RUNNER_TEMP/notes.md"
       - name: Assets and checksums
@@ -54,14 +66,24 @@ jobs:
           cp patches/apply_debounce_fifo_patch.py patches/apply_busy_overflow_router_patch.py dist/
           (cd dist && sha256sum apply_*.py > SHA256SUMS)
           cat dist/SHA256SUMS
+      - name: A manual run must create the tag
+        if: github.event_name == 'workflow_dispatch'
+        # gh ignores --target when the tag exists, so the release would carry
+        # files from another commit than the one the tag names.
+        run: |
+          found=$(git ls-remote --tags origin "refs/tags/$TAG") # fails the step on an error
+          if [ -n "$found" ]; then
+            echo "::error::$TAG exists already. Re-run the workflow run of that tag instead."
+            exit 1
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME"
+          gh release create "$TAG"
           --repo "$GITHUB_REPOSITORY"
-          --verify-tag
-          --title "$GITHUB_REF_NAME"
+          ${{ github.event_name == 'push' && '--verify-tag' || '--target "$GITHUB_SHA"' }}
+          --title "$TAG"
           --notes-file "$RUNNER_TEMP/notes.md"
           dist/apply_debounce_fifo_patch.py
           dist/apply_busy_overflow_router_patch.py

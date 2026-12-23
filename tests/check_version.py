@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that every version surface agrees, and print a release's notes.
 
-VERSION is the single source. Each installer embeds a copy as __version__
+VERSION is the single source. plugin/plugin.yaml repeats it for Hermes. Each installer embeds a copy as __version__
 because it has to stay a standalone drop-in script, and CHANGELOG.md records
 each release under its own heading.
 
@@ -67,6 +67,14 @@ def installer_versions(root):
     return versions
 
 
+def plugin_version(root):
+    lines = (root / "plugin" / "plugin.yaml").read_text(encoding="utf-8").splitlines()
+    values = [line[len("version: "):].strip() for line in lines if line.startswith("version: ")]
+    if len(values) != 1:
+        raise Mismatch("plugin/plugin.yaml must have exactly one top-level 'version: ' line")
+    return values[0]
+
+
 def changelog_lines(text):
     """Yield original lines and whether they may declare release metadata.
 
@@ -129,6 +137,8 @@ def check(root, tag=None):
     for script, value in installer_versions(root).items():
         if value != version:
             raise Mismatch("patches/%s has __version__ %r but VERSION is %r" % (script, value, version))
+    if plugin_version(root) != version:
+        raise Mismatch("plugin/plugin.yaml has version %r but VERSION is %r" % (plugin_version(root), version))
     text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     sections = changelog_sections(text)
     if "Unreleased" not in sections:
