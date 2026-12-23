@@ -34,18 +34,21 @@ def main():
     # Input that must never raise and never run in parallel.
     for text in (None, 7, "", "   ", "?", "...", "\u200bwhat is the capital of France today",
                  "what is the capi\u0301tal of France toda\u0336y", "что такое квантовый компьютер и как он работает",
-                 "/stop", "a" * 100000):
+                 "/stop", "a" * 100000,
+                 "can you compare Postgres with MySQL and create a document",
+                 "explain how DNS caching works, then add notes to Notion"):
         assert not classify(text).independent, ascii(text)
     # Typographic quotes and a gateway timestamp do not change the answer.
     assert classify("what\u2019s the difference between tcp and udp").independent
     assert classify("[Fri 2026-12-18 09:00:00 +08] how do vaccines train the immune system").independent
 
-    # Linear time: a long message must not stall the gateway's event loop.
+    # Hermes runs the check on its event loop, so no message may stall it.
     import time
-    start = time.perf_counter()
-    for text in ("what is the " + "very " * 20000 + "thing", "why " + "the a " * 20000, "what is " + "a-" * 40000):
-        classify(text)
-    assert time.perf_counter() - start < 5, "slow classification"
+    for unit in ("very ", "the a ", "a-", ".", "? ", "the ", "and ", " ", "'", "\n", "to be ", "[", "1 "):
+        for text in ("why x " + unit * (900 // len(unit)) + "x", "why x " + unit * 100000 + "x"):
+            start = time.perf_counter()
+            classify(text)
+            assert time.perf_counter() - start < 0.25, ascii(unit)
 
     run = subprocess.run([sys.executable, str(ROOT / "plugin/classifier.py"),
                           "how do vaccines train the immune system", "make it shorter"],

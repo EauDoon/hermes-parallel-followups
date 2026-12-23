@@ -19,6 +19,7 @@ import unicodedata
 from typing import NamedTuple
 
 MIN_CHARS = 25
+MAX_CHARS = 1000  # longer messages carry their own material and may take long to check
 MIN_CONTENT_WORDS = 2
 
 
@@ -91,9 +92,13 @@ _RULES = tuple((reason, re.compile(pattern, re.I)) for reason, pattern in (
         r"(?!(?:please|kindly|also|just)\b)"
         r"(?!(?:explain|tell\s+me|describe|define|compare|recommend|suggest|name|list|give\s+me)\b)\w+"
         r"|\btell\s+(?!me\b)\w+"
-        r"|\b(?:and|then|please|now|to)\s+(?:book|buy|cancel|commit|delete|deploy|email|fix|"
-        r"install|merge|message|move|notify|open|order|pay|post|publish|push|restart|run|save|"
-        r"schedule|send|ship|start|stop|submit|text|undo|upload|write)\b"
+        r"|(?:\b(?:and|then|please|now|also)\s+|,\s*)(?:just\s+|please\s+|also\s+|then\s+)?"
+        r"(?:add|apply|archive|assign|attach|back\s+up|book|build|buy|call|cancel|change|check\s+in|clean|clear|close|commit|convert|copy|create|delete|"
+        r"deploy|disable|download|draft|email|enable|export|file|fix|generate|implement|import|"
+        r"install|log|mail|make|merge|message|move|notify|open|order|pay|post|prepare|publish|"
+        r"push|put|record|refactor|register|reply|reset|resize|restart|restore|run|save|schedule|"
+        r"send|set|share|ship|sign|sort|start|stop|store|submit|sync|tag|test|text|transfer|"
+        r"translate|turn|undo|upload|write)\b"
         r"|\b(?:adjust|amend|append|bold|bolded|delete|edit|format|insert|modify|redo|refill|"
         r"reformat|remind|remove|rename|replace|rerun|retitle|retry|revise|reword|rewrite|"
         r"shorten|simplify|tweak|unbold|update)\b")),
@@ -147,7 +152,7 @@ _TIMESTAMP = re.compile(
 # "the Berlin Wall" is a name, so it says which one.
 _PROPER_NAME = re.compile(r"\b[Tt]he\s+(?=[A-Z])")
 _TIME_IDIOM = re.compile(r"\b(?:these|those)\s+days\b", re.I)
-_SENTENCE_BREAK = re.compile(r"[?!.;]+\s+|\n+")
+_SENTENCE_BREAK = re.compile(r"[?!.;]\s+|\n+")
 _WORD = re.compile(r"[a-z0-9']+")
 
 
@@ -168,6 +173,8 @@ def classify(text) -> Verdict:
     """Classify one follow-up. Never raises; anything unexpected is dependent."""
     if not isinstance(text, str) or not text.strip():
         return Verdict(False, "empty")
+    if len(text) > MAX_CHARS:
+        return Verdict(False, "too long to judge")
     if _hidden_characters(text):
         return Verdict(False, "contains hidden characters")
     body = unicodedata.normalize("NFKC", text).replace("\u2019", "'").replace("\u2018", "'").strip()

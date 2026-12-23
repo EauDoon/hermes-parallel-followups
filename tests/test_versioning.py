@@ -207,6 +207,7 @@ class VersioningTests(unittest.TestCase):
         # A manual run publishes main only, and creates the tag at that commit.
         self.assertIn("github.ref == 'refs/heads/main'", jobs["verify"])
         self.assertIn("'--target \"$GITHUB_SHA\"'", jobs["publish"])
+        self.assertIn('git ls-remote --tags origin "refs/tags/$TAG"', jobs["publish"])
         self.assertNotIn("${{ inputs", "".join(jobs.values()))  # input reaches the shell as $TAG only
         self.assertIn("SHA256SUMS", jobs["publish"])
 

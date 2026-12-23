@@ -66,6 +66,15 @@ jobs:
           cp patches/apply_debounce_fifo_patch.py patches/apply_busy_overflow_router_patch.py dist/
           (cd dist && sha256sum apply_*.py > SHA256SUMS)
           cat dist/SHA256SUMS
+      - name: A manual run must create the tag
+        if: github.event_name == 'workflow_dispatch'
+        # gh ignores --target when the tag exists, so the release would carry
+        # files from another commit than the one the tag names.
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            echo "::error::$TAG exists already. Re-run the workflow run of that tag instead."
+            exit 1
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

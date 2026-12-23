@@ -23,7 +23,7 @@ def rules():
     return {
         "rules": [[reason, pattern.pattern] for reason, pattern in c._RULES],
         "openers": sorted(c.QUESTION_OPENERS), "stop": sorted(c.STOP_WORDS), "pointers": sorted(c.POINTERS),
-        "min_chars": c.MIN_CHARS, "min_words": c.MIN_CONTENT_WORDS,
+        "min_chars": c.MIN_CHARS, "max_chars": c.MAX_CHARS, "min_words": c.MIN_CONTENT_WORDS,
         "contraction": c._WH_CONTRACTION.pattern, "timestamp": c._TIMESTAMP.pattern,
         "proper": c._PROPER_NAME.pattern, "idiom": c._TIME_IDIOM.pattern,
         "sentence": c._SENTENCE_BREAK.pattern, "word": c._WORD.pattern,
