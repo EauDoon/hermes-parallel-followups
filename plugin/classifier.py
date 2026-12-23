@@ -76,9 +76,9 @@ _RULES = tuple((reason, re.compile(pattern, re.I)) for reason, pattern in (
     ("gives an instruction", (
         # "when you finish, ..." and "do not ..." only look like questions.
         _START + r"(?:when|where)\s+(?!(?:is|are|was|were|do|does|did|will|would|can|could|should|has|have|had|to)\b)"
-        r"|" + _START + r"do\s+(?:not|include|use|keep|make|mention|add|avoid|ignore|leave|put|try|check|"
-        r"remember|consider|focus|start|stop|write|give|show|take|set|skip|cover|cite|assume)\b"
-        r"|" + _START + r"have\s+(?:a|an|the|another)\b"
+        # "do" and "have" open a question only when its subject follows.
+        r"|" + _START + r"(?:do|have)\s+(?!(?:i|you|we|they|people|men|women|children|kids|most|some|many|"
+        r"all|both|\w*[^\Ws]s)\b)"
         r"|\btell\s+me\s+(?:when|once|if|as\s+soon)\b")),
     ("points into a list", (
         r"\(\s*(?:\d+|[a-d])\s*\)|#\d"
@@ -102,11 +102,17 @@ _RULES = tuple((reason, re.compile(pattern, re.I)) for reason, pattern in (
         r"|\btell\s+(?!me\b)\w+"
         r"|(?:\b(?:and|then|please|now|also)\s+|,\s*)(?:just\s+|please\s+|also\s+|then\s+)?"
         r"(?:add|apply|archive|assign|attach|back\s+up|book|build|buy|call|cancel|change|check\s+in|clean|clear|close|commit|convert|copy|create|delete|"
-        r"deploy|disable|download|draft|email|enable|export|file|fix|generate|implement|import|"
+        r"deploy|disable|download|draft|email|enable|file|fix|generate|implement|import|"
         r"install|log|mail|make|merge|message|move|notify|open|order|pay|post|prepare|publish|"
         r"push|put|record|refactor|register|reply|reset|resize|restart|restore|run|save|schedule|"
-        r"send|set|share|ship|sign|sort|start|stop|store|submit|sync|tag|test|text|transfer|"
+        r"approve|ban|block|bump|decline|destroy|downgrade|drain|drop|execute|expand|export|"
+        r"grant|invite|kill|launch|migrate|pause|provision|purge|reboot|refund|reject|release|reload|"
+        r"resend|resume|retire|revert|revoke|roll\s+back|rotate|scale|switch|terminate|trigger|uninstall|"
+        r"unblock|upgrade|wipe|send|set|share|ship|sign|sort|start|stop|store|submit|sync|tag|test|text|transfer|"
         r"translate|turn|undo|upload|write)\b"
+        # After "then", anything but a second question is taken as an order.
+        r"|\bthen\s+(?!(?:what|why|how|who|when|where|which|is|are|was|were|do|does|did|can|could|"
+        r"should|would|will|has|have|the|it|they|a|an|there)\b)\w+"
         r"|\b(?:adjust|amend|append|bold|bolded|delete|edit|format|insert|modify|redo|refill|"
         r"reformat|remind|remove|rename|replace|rerun|retitle|retry|revise|reword|rewrite|"
         r"shorten|simplify|tweak|unbold|update)\b")),

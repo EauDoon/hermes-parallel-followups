@@ -26,7 +26,7 @@ display:
   busy_input_mode: queue
 ```
 
-- Plugins running inside Hermes, which is the default. With `plugins.isolation: host` the plugin cannot see the gateway, so it leaves every message in the queue and `/parallel` says why.
+- Plugins running inside Hermes, which is the default. With `plugins.isolation: host` the plugin cannot see the gateway. It then leaves every message in the queue, and `/parallel` says why. The same happens on a Hermes version that is too old.
 
 ## What happens to a follow-up
 
@@ -40,7 +40,7 @@ display:
 
 A follow-up that runs now goes through Hermes's own `/bg` command. Hermes checks the sender and starts the run, exactly as if you had typed `/bg` yourself. The plugin adds what `/bg` lacks:
 
-- **The parallel run can read the recent chat.** It gets your and Hermes's last 12 messages and the text of the running task. It does not get tool output or system text.
+- **The parallel run can read the recent chat.** It gets your and Hermes's last 12 messages and the text of the running task. It also gets the channel prompt, if the channel has one. It does not get tool output or system text.
 - **The main chat learns the answer.** At its next turn it sees the question and the answer, so "tell me more about that" works.
 
 ## In the chat
