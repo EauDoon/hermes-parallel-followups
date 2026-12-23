@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Every version surface must agree, and a release must stay verifiable.
 
-VERSION, both installers' __version__, their --version output and the
-CHANGELOG are checked against each other on the real tree. Copies of the
+VERSION, plugin.yaml, both installers' __version__, their --version output
+and the CHANGELOG are checked against each other on the real tree. Copies of the
 tree are then broken one way at a time to prove tests/check_version.py
 catches each disagreement. The release workflow is checked for the one
 property that matters most: its write token never shares a job with code
@@ -69,7 +69,8 @@ class VersioningTests(unittest.TestCase):
         (self.copy / "patches").mkdir()
         for name in INSTALLERS:
             shutil.copyfile(ROOT / "patches" / name, self.copy / "patches" / name)
-        for name in ("VERSION", "CHANGELOG.md"):
+        (self.copy / "plugin").mkdir()
+        for name in ("VERSION", "CHANGELOG.md", "plugin/plugin.yaml"):
             shutil.copyfile(ROOT / name, self.copy / name)
 
     def set_version(self, version, installers=INSTALLERS):
@@ -81,6 +82,13 @@ class VersioningTests(unittest.TestCase):
             path.write_text(text.replace(old, '__version__ = "%s"' % version), encoding="utf-8")
         if installers == INSTALLERS:
             (self.copy / "VERSION").write_text(version + "\n", encoding="utf-8")
+            self.set_plugin_version(version)
+
+    def set_plugin_version(self, version):
+        path = self.copy / "plugin" / "plugin.yaml"
+        lines = ["version: " + version if line.startswith("version: ") else line
+                 for line in path.read_text(encoding="utf-8").splitlines()]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def write_changelog(self, text):
         (self.copy / "CHANGELOG.md").write_text(text, encoding="utf-8")
@@ -130,6 +138,8 @@ class VersioningTests(unittest.TestCase):
         cases = {
             "installer-drift": (lambda: self.set_version("9.9.9", INSTALLERS[:1]), (),
                                 "patches/%s has __version__ '9.9.9'" % INSTALLERS[0]),
+            "plugin-drift": (lambda: self.set_plugin_version("9.9.9"), (),
+                             "plugin/plugin.yaml has version '9.9.9'"),
             "no-unreleased-section": (
                 lambda: self.write_changelog("# Changelog\n"), (), "no '## [Unreleased]' section"),
             "missing-release-section": (
@@ -191,9 +201,13 @@ class VersioningTests(unittest.TestCase):
         self.assertIn('fetch_pinned_source.py "$RUNNER_TEMP/upstream-fixture" --validate', jobs["verify"])
         self.assertIn("run_offline.py", jobs["verify"])
         for job in jobs.values():
-            self.assertIn('check_version.py --tag "$GITHUB_REF_NAME"', job)
+            self.assertIn('check_version.py --tag "$TAG"', job)
             self.assertIn("persist-credentials: false", job)
         self.assertNotIn("github.token", jobs["verify"])
+        # A manual run publishes main only, and creates the tag at that commit.
+        self.assertIn("github.ref == 'refs/heads/main'", jobs["verify"])
+        self.assertIn("'--target \"$GITHUB_SHA\"'", jobs["publish"])
+        self.assertNotIn("${{ inputs", "".join(jobs.values()))  # input reaches the shell as $TAG only
         self.assertIn("SHA256SUMS", jobs["publish"])
 
     def test_release_pins_match_the_check_workflow(self):
@@ -202,6 +216,7 @@ class VersioningTests(unittest.TestCase):
             return {line.strip() for line in (WORKFLOWS / name).read_text(encoding="utf-8").splitlines()
                     if line.strip().startswith("- uses: ")}
         self.assertEqual(pins("release.yml"), pins("offline.yml"))
+        self.assertEqual(pins("hermes.yml"), pins("offline.yml"))
 
     def test_check_workflow_does_not_run_on_tags(self):
         # A pushed tag is verified by release.yml alone.

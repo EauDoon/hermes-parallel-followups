@@ -1,0 +1,479 @@
+{"set": "a", "label": "dependent", "text": "is the deployment finished yet"}
+{"set": "a", "label": "dependent", "text": "what was the error in the build"}
+{"set": "a", "label": "dependent", "text": "which branch did the refactor land on"}
+{"set": "a", "label": "dependent", "text": "did the tests pass after the change"}
+{"set": "a", "label": "dependent", "text": "what does the function return on failure"}
+{"set": "a", "label": "dependent", "text": "how long will the migration take"}
+{"set": "a", "label": "dependent", "text": "are the results ready to share"}
+{"set": "a", "label": "dependent", "text": "why is the server returning 500 errors"}
+{"set": "a", "label": "dependent", "text": "can you summarize the meeting notes"}
+{"set": "a", "label": "dependent", "text": "does the query need an index"}
+{"set": "a", "label": "dependent", "text": "what is the status of the task"}
+{"set": "a", "label": "dependent", "text": "how many files have changed so far"}
+{"set": "a", "label": "dependent", "text": "can you check the logs for errors"}
+{"set": "a", "label": "dependent", "text": "could you translate the previous paragraph into French"}
+{"set": "a", "label": "dependent", "text": "what are the remaining steps"}
+{"set": "a", "label": "dependent", "text": "is the refactor going to break the API"}
+{"set": "a", "label": "dependent", "text": "can you push the branch to origin"}
+{"set": "a", "label": "dependent", "text": "will the script handle empty input"}
+{"set": "a", "label": "dependent", "text": "have you finished the research"}
+{"set": "a", "label": "dependent", "text": "are you done with the tests yet"}
+{"set": "a", "label": "dependent", "text": "can you also include Tesla in the comparison"}
+{"set": "a", "label": "dependent", "text": "should the table include 2025 numbers"}
+{"set": "a", "label": "dependent", "text": "do you think the approach is right"}
+{"set": "a", "label": "dependent", "text": "can you put the results in a spreadsheet"}
+{"set": "a", "label": "dependent", "text": "what did the subagent find"}
+{"set": "a", "label": "dependent", "text": "how much has been spent so far"}
+{"set": "a", "label": "dependent", "text": "where did you save the file"}
+{"set": "a", "label": "dependent", "text": "which files are you editing right now"}
+{"set": "a", "label": "dependent", "text": "can you open a pull request for the fix"}
+{"set": "a", "label": "dependent", "text": "would you deploy the site when finished"}
+{"set": "a", "label": "dependent", "text": "explain the last commit message"}
+{"set": "a", "label": "dependent", "text": "can you cancel the background job"}
+{"set": "a", "label": "dependent", "text": "tell the team the deploy is delayed"}
+{"set": "a", "label": "dependent", "text": "can you email Sarah the summary"}
+{"set": "a", "label": "dependent", "text": "could you book the flight for Friday"}
+{"set": "a", "label": "dependent", "text": "is there anything left to do"}
+{"set": "a", "label": "dependent", "text": "what happened with the build"}
+{"set": "a", "label": "dependent", "text": "who approved the pull request"}
+{"set": "a", "label": "dependent", "text": "why did the test fail"}
+{"set": "a", "label": "dependent", "text": "can you restart the gateway service"}
+{"set": "a", "label": "dependent", "text": "what is the current progress on the report"}
+{"set": "a", "label": "dependent", "text": "compare the two approaches for me"}
+{"set": "a", "label": "dependent", "text": "can you drop the second bullet"}
+{"set": "a", "label": "dependent", "text": "what is the total so far"}
+{"set": "a", "label": "dependent", "text": "have the invoices been sent"}
+{"set": "a", "label": "dependent", "text": "does the plan cover weekends"}
+{"set": "a", "label": "dependent", "text": "which option is cheaper overall"}
+{"set": "a", "label": "dependent", "text": "can you delete the temp files afterwards"}
+{"set": "a", "label": "independent", "text": "what is the capital of Mongolia and its population"}
+{"set": "a", "label": "independent", "text": "who won the 2022 world cup final"}
+{"set": "a", "label": "independent", "text": "how does photosynthesis work in desert plants"}
+{"set": "a", "label": "independent", "text": "what time does the NYSE open in Singapore time"}
+{"set": "a", "label": "independent", "text": "explain the difference between TCP and UDP"}
+{"set": "a", "label": "independent", "text": "is olive oil healthier than butter for frying"}
+{"set": "a", "label": "independent", "text": "what are the best noise cancelling headphones under 300 dollars"}
+{"set": "a", "label": "independent", "text": "how far is the moon from the earth"}
+{"set": "a", "label": "independent", "text": "why did the Roman empire fall"}
+{"set": "a", "label": "independent", "text": "does Python support pattern matching with dictionaries"}
+{"set": "a", "label": "independent", "text": "which countries use the euro but are not in the EU"}
+{"set": "a", "label": "independent", "text": "can dogs eat blueberries safely"}
+{"set": "a", "label": "independent", "text": "how do I reverse a linked list in Rust"}
+{"set": "a", "label": "independent", "text": "what is the current price of bitcoin"}
+{"set": "a", "label": "independent", "text": "who is the CEO of Toyota"}
+{"set": "a", "label": "independent", "text": "how much protein is in 100 grams of tofu"}
+{"set": "a", "label": "independent", "text": "what is the weather in Tokyo tomorrow"}
+{"set": "a", "label": "independent", "text": "define comparative advantage in economics"}
+{"set": "b", "label": "dependent", "text": "is the flight still on time"}
+{"set": "b", "label": "dependent", "text": "what did the doctor say about the results"}
+{"set": "b", "label": "dependent", "text": "can you move the meeting to Thursday afternoon"}
+{"set": "b", "label": "dependent", "text": "which hotel did you end up choosing"}
+{"set": "b", "label": "dependent", "text": "how confident are you in that number"}
+{"set": "b", "label": "dependent", "text": "what are the next steps from here"}
+{"set": "b", "label": "dependent", "text": "could you turn the summary into an email"}
+{"set": "b", "label": "dependent", "text": "does the budget include the flights"}
+{"set": "b", "label": "dependent", "text": "why is the total higher than last month"}
+{"set": "b", "label": "dependent", "text": "would you double check the figures in column three"}
+{"set": "b", "label": "dependent", "text": "when will the report be ready to read"}
+{"set": "b", "label": "dependent", "text": "is the second source more reliable than the first"}
+{"set": "b", "label": "dependent", "text": "what else should I know before signing"}
+{"set": "b", "label": "dependent", "text": "can you find another example like the first one"}
+{"set": "b", "label": "dependent", "text": "how did you calculate the growth rate"}
+{"set": "b", "label": "dependent", "text": "should the introduction be shorter"}
+{"set": "b", "label": "dependent", "text": "what would change if we used 2024 data"}
+{"set": "b", "label": "dependent", "text": "who else was on the thread"}
+{"set": "b", "label": "dependent", "text": "can you ask Priya about the invoice"}
+{"set": "b", "label": "dependent", "text": "is the draft ready for review"}
+{"set": "b", "label": "dependent", "text": "what's blocking the release right now"}
+{"set": "b", "label": "dependent", "text": "which of the vendors replied first"}
+{"set": "b", "label": "dependent", "text": "do the numbers still add up after the correction"}
+{"set": "b", "label": "dependent", "text": "can you use bullet points for the answer"}
+{"set": "b", "label": "dependent", "text": "has the payment gone through on the account"}
+{"set": "b", "label": "dependent", "text": "what was the first question I asked"}
+{"set": "b", "label": "dependent", "text": "could you make the chart a bit bigger"}
+{"set": "b", "label": "dependent", "text": "is the password reset email still pending"}
+{"set": "b", "label": "dependent", "text": "how come the import failed on the second file"}
+{"set": "b", "label": "dependent", "text": "which test is still failing in the suite"}
+{"set": "b", "label": "dependent", "text": "can you set the alarm for six tomorrow"}
+{"set": "b", "label": "dependent", "text": "would a shorter title work better here"}
+{"set": "b", "label": "dependent", "text": "are the images compressed before the upload"}
+{"set": "b", "label": "dependent", "text": "what does the third column mean in the output"}
+{"set": "b", "label": "dependent", "text": "is there a cheaper alternative to the first pick"}
+{"set": "b", "label": "dependent", "text": "can you write the unit tests for the parser"}
+{"set": "b", "label": "dependent", "text": "where are the screenshots stored on the machine"}
+{"set": "b", "label": "dependent", "text": "how many of the candidates have replied"}
+{"set": "b", "label": "dependent", "text": "why did you pick Postgres over MySQL"}
+{"set": "b", "label": "dependent", "text": "will the restaurant take a booking for eight"}
+{"set": "b", "label": "dependent", "text": "what is the deadline for the submission"}
+{"set": "b", "label": "dependent", "text": "can you check whether the backup completed"}
+{"set": "b", "label": "dependent", "text": "is the API key stored in the config"}
+{"set": "b", "label": "dependent", "text": "did the customer confirm the order"}
+{"set": "b", "label": "dependent", "text": "what about the version without dairy"}
+{"set": "b", "label": "dependent", "text": "tell John the meeting has moved to three"}
+{"set": "b", "label": "dependent", "text": "could you remind me what the goal was"}
+{"set": "b", "label": "dependent", "text": "how is the research going so far"}
+{"set": "b", "label": "dependent", "text": "what do the comments on the ticket say"}
+{"set": "b", "label": "dependent", "text": "does the same issue affect the mobile app"}
+{"set": "b", "label": "dependent", "text": "is the new design better than the previous design"}
+{"set": "b", "label": "dependent", "text": "which one has the longer battery life"}
+{"set": "b", "label": "dependent", "text": "can you merge both lists into a single list"}
+{"set": "b", "label": "dependent", "text": "what time does the event start on Saturday"}
+{"set": "b", "label": "dependent", "text": "are there any open questions left"}
+{"set": "b", "label": "dependent", "text": "explain why the second approach is slower"}
+{"set": "b", "label": "dependent", "text": "what is the most important finding"}
+{"set": "b", "label": "dependent", "text": "can you keep going with the remaining chapters"}
+{"set": "b", "label": "dependent", "text": "when is the next standup with the team"}
+{"set": "b", "label": "dependent", "text": "is the spreadsheet shared with everyone"}
+{"set": "b", "label": "independent", "text": "what is the boiling point of water at 3000 metres"}
+{"set": "b", "label": "independent", "text": "how many calories are in a medium avocado"}
+{"set": "b", "label": "independent", "text": "who wrote One Hundred Years of Solitude"}
+{"set": "b", "label": "independent", "text": "what is the difference between a virus and a bacterium"}
+{"set": "b", "label": "independent", "text": "when did Singapore gain independence from Malaysia"}
+{"set": "b", "label": "independent", "text": "how do noise cancelling headphones work"}
+{"set": "b", "label": "independent", "text": "which planet has the most moons"}
+{"set": "b", "label": "independent", "text": "is it safe to eat sushi while pregnant"}
+{"set": "b", "label": "independent", "text": "what does CRISPR stand for"}
+{"set": "b", "label": "independent", "text": "how long does it take to fly from London to Sydney"}
+{"set": "b", "label": "independent", "text": "why do cats purr when they sleep"}
+{"set": "b", "label": "independent", "text": "what is the exchange rate between the euro and the yen"}
+{"set": "b", "label": "independent", "text": "are avocados high in potassium"}
+{"set": "b", "label": "independent", "text": "how does compound interest work"}
+{"set": "b", "label": "independent", "text": "who invented the telephone and in what year"}
+{"set": "b", "label": "independent", "text": "what are the symptoms of iron deficiency"}
+{"set": "b", "label": "independent", "text": "can humans live on Mars without a suit"}
+{"set": "b", "label": "independent", "text": "does Japan have a lower crime rate than the US"}
+{"set": "b", "label": "independent", "text": "where was Marie Curie born"}
+{"set": "b", "label": "independent", "text": "what is a good substitute for buttermilk in pancakes"}
+{"set": "b", "label": "independent", "text": "how tall is Mount Kilimanjaro in feet"}
+{"set": "b", "label": "independent", "text": "why is the sky blue during the day"}
+{"set": "b", "label": "independent", "text": "which programming languages compile to WebAssembly"}
+{"set": "b", "label": "independent", "text": "is Lisbon warmer than Madrid in January"}
+{"set": "b", "label": "independent", "text": "what is the capital gains tax rate in Germany"}
+{"set": "b", "label": "independent", "text": "how do you say good morning in Portuguese"}
+{"set": "b", "label": "independent", "text": "what were the causes of the First World War"}
+{"set": "b", "label": "independent", "text": "who is the prime minister of Canada"}
+{"set": "b", "label": "independent", "text": "does vitamin C prevent colds"}
+{"set": "b", "label": "independent", "text": "what is the largest desert in the world"}
+{"set": "b", "label": "independent", "text": "how does a transformer neural network use attention"}
+{"set": "b", "label": "independent", "text": "when is the best time to visit Iceland for northern lights"}
+{"set": "b", "label": "independent", "text": "are electric cars cheaper to run than petrol cars"}
+{"set": "b", "label": "independent", "text": "what is the plot of Hamlet in two sentences"}
+{"set": "b", "label": "independent", "text": "how much does a Tesla Model Y weigh"}
+{"set": "b", "label": "independent", "text": "can you explain how vaccines train the immune system"}
+{"set": "b", "label": "independent", "text": "could you recommend three books about behavioural economics"}
+{"set": "b", "label": "independent", "text": "tell me about the history of the Suez Canal"}
+{"set": "b", "label": "independent", "text": "what is the minimum wage in Australia"}
+{"set": "b", "label": "independent", "text": "why does bread rise when yeast is added"}
+{"set": "b", "label": "independent", "text": "which countries drive on the left"}
+{"set": "b", "label": "independent", "text": "what is the time difference between Singapore and New York"}
+{"set": "b", "label": "independent", "text": "do penguins have knees"}
+{"set": "b", "label": "independent", "text": "how is champagne different from prosecco"}
+{"set": "b", "label": "independent", "text": "who holds the men's marathon world record"}
+{"set": "b", "label": "independent", "text": "what is the GDP per capita of Vietnam"}
+{"set": "b", "label": "independent", "text": "does Postgres support full text search natively"}
+{"set": "b", "label": "independent", "text": "what is the ideal internal temperature for medium rare steak"}
+{"set": "b", "label": "independent", "text": "how do I convert a HEIC photo to JPEG on Windows"}
+{"set": "b", "label": "independent", "text": "explain how a bill becomes law in the United States"}
+{"set": "b", "label": "independent", "text": "describe the water cycle for a ten year old"}
+{"set": "b", "label": "independent", "text": "compare the climate of Oslo and Helsinki"}
+{"set": "b", "label": "independent", "text": "what are three common causes of lower back pain"}
+{"set": "b", "label": "independent", "text": "is the Great Wall of China visible from space"}
+{"set": "b", "label": "independent", "text": "how many people live in Greater Jakarta"}
+{"set": "b", "label": "independent", "text": "what is the function of the mitochondria"}
+{"set": "b", "label": "independent", "text": "when does daylight saving time end in Europe"}
+{"set": "b", "label": "independent", "text": "which vitamins are fat soluble"}
+{"set": "b", "label": "independent", "text": "what happened during the 2008 financial crisis"}
+{"set": "b", "label": "independent", "text": "can you list the G7 countries"}
+{"set": "legacy", "label": "independent", "text": "what is the population of Ulaanbaatar today"}
+{"set": "legacy", "label": "independent", "text": "why did the Bretton Woods system collapse"}
+{"set": "legacy", "label": "independent", "text": "how does a heat pump compare to a gas boiler"}
+{"set": "legacy", "label": "independent", "text": "is the central bank likely to raise rates later"}
+{"set": "legacy", "label": "independent", "text": "are housing starts at risk of falling further"}
+{"set": "legacy", "label": "independent", "text": "Who is the founder of the Linux kernel"}
+{"set": "legacy", "label": "independent", "text": "What is the best season for visiting Kyoto"}
+{"set": "legacy", "label": "independent", "text": "can you look up why the build server keeps failing"}
+{"set": "legacy", "label": "independent", "text": "are there any good hiking trails near the coast?"}
+{"set": "legacy", "label": "independent", "text": "how does the central bank set interest rates these days"}
+{"set": "legacy", "label": "independent", "text": "[Thu 2026-07-23 16:58:23 +08] What are the benefits of cold water swimming"}
+{"set": "legacy", "label": "independent", "text": "what's the difference between a stub and a mock"}
+{"set": "legacy", "label": "independent", "text": "what\u2019s the difference between a stub and a mock"}
+{"set": "legacy", "label": "independent", "text": "\uff37\uff48\uff41\uff54 are the principal benefits of solar energy?"}
+{"set": "legacy", "label": "independent", "text": "what is the trade deficit of the US compared with Japan"}
+{"set": "legacy", "label": "independent", "text": "tell me about the population of Reykjavik"}
+{"set": "legacy", "label": "independent", "text": "what is the best option a family has for heating a home in winter"}
+{"set": "legacy", "label": "independent", "text": "what is the first city to exceed ten million people"}
+{"set": "legacy", "label": "independent", "text": "what is the population of Sa\u0303o Paulo and why does the census matter"}
+{"set": "legacy", "label": "independent", "text": "can you recommend a city with reliable winter transit"}
+{"set": "legacy", "label": "independent", "text": "what is the population of Ulaanbaatar today\nand why does the census matter for planning"}
+{"set": "legacy", "label": "independent", "text": "how do I make sourdough bread rise more in winter"}
+{"set": "legacy", "label": "independent", "text": "how should I invest for retirement in my thirties"}
+{"set": "legacy", "label": "independent", "text": "can you explain how a heat pump works in winter"}
+{"set": "legacy", "label": "independent", "text": "what language should I learn first for data science"}
+{"set": "legacy", "label": "independent", "text": "how do I choose a laptop for programming on a budget"}
+{"set": "legacy", "label": "independent", "text": "how do I pick a ripe watermelon at the grocery store"}
+{"set": "legacy", "label": "independent", "text": "how do I decide between two job offers in different cities"}
+{"set": "legacy", "label": "independent", "text": "how do I write a cover letter for a data analyst role"}
+{"set": "legacy", "label": "independent", "text": "how do I attach a file to an email on an iphone"}
+{"set": "legacy", "label": "independent", "text": "how do I send a large video file to a friend"}
+{"set": "legacy", "label": "independent", "text": "how do I recall an email I sent by mistake in outlook"}
+{"set": "legacy", "label": "independent", "text": "what should I say to a landlord about a late rent payment"}
+{"set": "legacy", "label": "independent", "text": "what happens to the body if you ran a marathon untrained"}
+{"set": "legacy", "label": "independent", "text": "what happens if you used bleach on colored clothes"}
+{"set": "legacy", "label": "independent", "text": "what if you made a mistake on a tax return last year"}
+{"set": "legacy", "label": "independent", "text": "what is the output of a typical home solar panel in winter"}
+{"set": "legacy", "label": "independent", "text": "what is the summary of the causes of the french revolution"}
+{"set": "legacy", "label": "independent", "text": "what is the spec for usb power delivery charging"}
+{"set": "legacy", "label": "independent", "text": "what is the chart of accounts used for in bookkeeping"}
+{"set": "legacy", "label": "independent", "text": "how do I read the logs of a crashed docker container"}
+{"set": "legacy", "label": "independent", "text": "how do I stop my email from going to spam folders"}
+{"set": "legacy", "label": "independent", "text": "what is the table of contents usually placed before"}
+{"set": "legacy", "label": "independent", "text": "what is your opinion on remote work for early startups"}
+{"set": "legacy", "label": "independent", "text": "what is your recommendation for a beginner camera under 500 dollars"}
+{"set": "legacy", "label": "independent", "text": "what is the periodic table of elements used for"}
+{"set": "legacy", "label": "independent", "text": "what happened in the 18th century in european trade"}
+{"set": "legacy", "label": "independent", "text": "what was life like in 18th-century london for workers"}
+{"set": "legacy", "label": "independent", "text": "what does the 14th amendment to the us constitution say"}
+{"set": "legacy", "label": "independent", "text": "how do people celebrate a 50th wedding anniversary in japan"}
+{"set": "legacy", "label": "independent", "text": "who was the 16th president of the united states"}
+{"set": "legacy", "label": "independent", "text": "what is also known as the morning star in astronomy"}
+{"set": "legacy", "label": "independent", "text": "which planet is also called the red planet by astronomers"}
+{"set": "legacy", "label": "dependent", "text": "do it"}
+{"set": "legacy", "label": "dependent", "text": "tell me more about (2) and (3)"}
+{"set": "legacy", "label": "dependent", "text": "tell me more about option two"}
+{"set": "legacy", "label": "dependent", "text": "compare (a) with (b) for the long term operating cost"}
+{"set": "legacy", "label": "dependent", "text": "how does option A compare with option B for long term cost"}
+{"set": "legacy", "label": "dependent", "text": "which second option should we choose"}
+{"set": "legacy", "label": "dependent", "text": "yes let's set it up"}
+{"set": "legacy", "label": "dependent", "text": "leave it, let's see how the job runs"}
+{"set": "legacy", "label": "dependent", "text": "Its not correct"}
+{"set": "legacy", "label": "dependent", "text": "which ones are the high tier ones?"}
+{"set": "legacy", "label": "dependent", "text": "Do option 2. Amend the document"}
+{"set": "legacy", "label": "dependent", "text": "Solve for (4) as you recommended"}
+{"set": "legacy", "label": "dependent", "text": "Help me solve this"}
+{"set": "legacy", "label": "dependent", "text": "you are using the medium setting?"}
+{"set": "legacy", "label": "dependent", "text": "ok implement this change"}
+{"set": "legacy", "label": "dependent", "text": "Can we also amend the config to refill the top 2 entries"}
+{"set": "legacy", "label": "dependent", "text": "can you make the section titles bolded"}
+{"set": "legacy", "label": "dependent", "text": "what about the team at the other company?"}
+{"set": "legacy", "label": "dependent", "text": "who is using the API with his?"}
+{"set": "legacy", "label": "dependent", "text": "[Replying to: \"an earlier answer\"] what does that mean"}
+{"set": "legacy", "label": "dependent", "text": "at this moment, how are we planning to use both models?"}
+{"set": "legacy", "label": "dependent", "text": "skip the ones I need to submit manually"}
+{"set": "legacy", "label": "dependent", "text": "why dont we set it to 1m?"}
+{"set": "legacy", "label": "dependent", "text": "what did you mean by the final recommendation?"}
+{"set": "legacy", "label": "dependent", "text": "do you mean we should use the other model instead?"}
+{"set": "legacy", "label": "dependent", "text": "could you explain what you meant by the final recommendation?"}
+{"set": "legacy", "label": "dependent", "text": "can you clarify what you mean by the proposed architecture?"}
+{"set": "legacy", "label": "dependent", "text": "Can you summarize the report for me?"}
+{"set": "legacy", "label": "dependent", "text": "Why is it\u2019s formatting inconsistent across the examples?"}
+{"set": "legacy", "label": "dependent", "text": "Why is th\u200bis configuration failing during startup?"}
+{"set": "legacy", "label": "dependent", "text": "how does the for\bmer compare with geothermal power"}
+{"set": "legacy", "label": "dependent", "text": "how does the for\u034fmer compare with geothermal power today"}
+{"set": "legacy", "label": "dependent", "text": "what is the population of Oslo and al\bso Bergen today"}
+{"set": "legacy", "label": "dependent", "text": "What are the implications of the conclusion?\n> earlier response"}
+{"set": "legacy", "label": "dependent", "text": "[project2026] What are the most effective migration methods?"}
+{"set": "legacy", "label": "dependent", "text": "how does the former compare to the latter"}
+{"set": "legacy", "label": "dependent", "text": "what was the first answer about inflation targets today"}
+{"set": "legacy", "label": "dependent", "text": "what was the second reply about inflation targets today"}
+{"set": "legacy", "label": "dependent", "text": "which of the latter two options is cheaper to run"}
+{"set": "legacy", "label": "dependent", "text": "what are the former champions of the Tour de France"}
+{"set": "legacy", "label": "dependent", "text": "what did we decide about the budget allocation"}
+{"set": "legacy", "label": "dependent", "text": "how does our current exposure compare to the index"}
+{"set": "legacy", "label": "dependent", "text": "why do you think we should wait for the print"}
+{"set": "legacy", "label": "dependent", "text": "which model did we pick for the summary task"}
+{"set": "legacy", "label": "dependent", "text": "why don't we set the timeout to thirty seconds"}
+{"set": "legacy", "label": "dependent", "text": "should we wait for the quarterly print"}
+{"set": "legacy", "label": "dependent", "text": "are we still using the old rate limit"}
+{"set": "legacy", "label": "dependent", "text": "what's our timeout for the summary task right now"}
+{"set": "legacy", "label": "dependent", "text": "what\u2019s my deadline for the summary task right now"}
+{"set": "legacy", "label": "dependent", "text": "why did you recommend the smaller model for the summary task"}
+{"set": "legacy", "label": "dependent", "text": "what did you decide about the timeout configuration"}
+{"set": "legacy", "label": "dependent", "text": "what did you say about monetary policy in the seventies"}
+{"set": "legacy", "label": "dependent", "text": "what did I say about the deadline for the launch"}
+{"set": "legacy", "label": "dependent", "text": "did I mention the budget limit for the offsite"}
+{"set": "legacy", "label": "dependent", "text": "what did I ask you to change in the proposal"}
+{"set": "legacy", "label": "dependent", "text": "how accurate is the estimate you produced for revenue"}
+{"set": "legacy", "label": "dependent", "text": "what were the results you found for the regression"}
+{"set": "legacy", "label": "dependent", "text": "how many rows are in the dataset you loaded"}
+{"set": "legacy", "label": "dependent", "text": "what is the source for the figure you quoted"}
+{"set": "legacy", "label": "dependent", "text": "is your answer correct about the tax filing deadline"}
+{"set": "legacy", "label": "dependent", "text": "where did your figures for the population come from"}
+{"set": "legacy", "label": "dependent", "text": "is your summary accurate about the quarterly revenue"}
+{"set": "legacy", "label": "dependent", "text": "what assumptions went into your calculation of the payback"}
+{"set": "legacy", "label": "dependent", "text": "what does the script print when the input is empty"}
+{"set": "legacy", "label": "dependent", "text": "why does the email sound so formal to the reader"}
+{"set": "legacy", "label": "dependent", "text": "what does the table show for the third quarter"}
+{"set": "legacy", "label": "dependent", "text": "is the summary accurate about the revenue numbers"}
+{"set": "legacy", "label": "dependent", "text": "what does the diff change in the parser module"}
+{"set": "legacy", "label": "dependent", "text": "is the chart correct for the monthly revenue figures"}
+{"set": "legacy", "label": "dependent", "text": "is the 2nd one cheaper than the first"}
+{"set": "legacy", "label": "dependent", "text": "what about the 3rd option for the rollout"}
+{"set": "legacy", "label": "dependent", "text": "how does the 2nd compare with the others in cost"}
+{"set": "legacy", "label": "dependent", "text": "is the 2nd better for long term cost savings overall"}
+{"set": "legacy", "label": "dependent", "text": "why did the 3rd step fail in the deployment script"}
+{"set": "legacy", "label": "dependent", "text": "who won 3rd place in the 2022 world cup final"}
+{"set": "legacy", "label": "dependent", "text": "what happened earlier in the history of the roman empire"}
+{"set": "legacy", "label": "dependent", "text": "were the pyramids of giza built earlier than stonehenge"}
+{"set": "legacy", "label": "dependent", "text": "is the deadline earlier than friday or later"}
+{"set": "legacy", "label": "dependent", "text": "is the 2nd edition better than the original version"}
+{"set": "legacy", "label": "dependent", "text": "also known issues with the release are what exactly"}
+{"set": "c", "label": "dependent", "text": "what broke in production overnight"}
+{"set": "c", "label": "dependent", "text": "why is latency higher on the second run"}
+{"set": "c", "label": "dependent", "text": "which tests are failing after merging"}
+{"set": "c", "label": "dependent", "text": "is redis still the bottleneck here"}
+{"set": "c", "label": "dependent", "text": "does staging have enough disk space"}
+{"set": "c", "label": "dependent", "text": "who approved that change"}
+{"set": "c", "label": "dependent", "text": "how many rows were imported"}
+{"set": "c", "label": "dependent", "text": "are we good to go live tomorrow"}
+{"set": "c", "label": "dependent", "text": "what would happen if we skipped validation"}
+{"set": "c", "label": "dependent", "text": "what did sarah say about pricing"}
+{"set": "c", "label": "dependent", "text": "how much did that cost us"}
+{"set": "c", "label": "dependent", "text": "is the hotel booked for friday"}
+{"set": "c", "label": "dependent", "text": "when does the flight land in tokyo"}
+{"set": "c", "label": "dependent", "text": "what time is dinner with the investors"}
+{"set": "c", "label": "dependent", "text": "why did you choose postgres over mysql"}
+{"set": "c", "label": "dependent", "text": "is there a cheaper supplier"}
+{"set": "c", "label": "dependent", "text": "are there any other suppliers worth contacting"}
+{"set": "c", "label": "dependent", "text": "does it support windows as well"}
+{"set": "c", "label": "dependent", "text": "can it run on a raspberry pi"}
+{"set": "c", "label": "dependent", "text": "what are the risks with going ahead"}
+{"set": "c", "label": "dependent", "text": "what are the main takeaways from the interview"}
+{"set": "c", "label": "dependent", "text": "how long will the export take"}
+{"set": "c", "label": "dependent", "text": "what does the third paragraph argue"}
+{"set": "c", "label": "dependent", "text": "which candidate has more management experience"}
+{"set": "c", "label": "dependent", "text": "is the second candidate more experienced with kubernetes"}
+{"set": "c", "label": "dependent", "text": "do the numbers add up after tax adjustments"}
+{"set": "c", "label": "dependent", "text": "should the button be blue or green"}
+{"set": "c", "label": "dependent", "text": "should the intro mention the acquisition"}
+{"set": "c", "label": "dependent", "text": "would a table work better than a list for this"}
+{"set": "c", "label": "dependent", "text": "what would be a catchier headline"}
+{"set": "c", "label": "dependent", "text": "how can the opening be made stronger"}
+{"set": "c", "label": "dependent", "text": "where did the extra charge come from"}
+{"set": "c", "label": "dependent", "text": "why was the order rejected by the warehouse"}
+{"set": "c", "label": "dependent", "text": "what is blocking the launch"}
+{"set": "c", "label": "dependent", "text": "did the backup finish without errors"}
+{"set": "c", "label": "dependent", "text": "has anyone replied to the invite"}
+{"set": "c", "label": "dependent", "text": "is jane available on thursday afternoon"}
+{"set": "c", "label": "dependent", "text": "what is the cheapest option with breakfast included"}
+{"set": "c", "label": "dependent", "text": "which hotel is closest to the venue"}
+{"set": "c", "label": "dependent", "text": "how confident are you in these estimates"}
+{"set": "c", "label": "dependent", "text": "what assumptions went into the forecast"}
+{"set": "c", "label": "dependent", "text": "does the contract allow early termination"}
+{"set": "c", "label": "dependent", "text": "what is the penalty for early termination"}
+{"set": "c", "label": "dependent", "text": "who is responsible for the migration"}
+{"set": "c", "label": "dependent", "text": "tell me when the download completes"}
+{"set": "c", "label": "dependent", "text": "tell me more about the second study"}
+{"set": "c", "label": "dependent", "text": "explain why the regression test fails on arm"}
+{"set": "c", "label": "dependent", "text": "compare the revenue figures for both quarters"}
+{"set": "c", "label": "dependent", "text": "summarize the second half in spanish"}
+{"set": "c", "label": "dependent", "text": "what are the pros and cons of each"}
+{"set": "c", "label": "dependent", "text": "is there anything missing from the checklist"}
+{"set": "c", "label": "dependent", "text": "what should happen after the user clicks submit"}
+{"set": "c", "label": "dependent", "text": "what is the difference between the drafts"}
+{"set": "c", "label": "dependent", "text": "could the crash be caused by a race condition"}
+{"set": "c", "label": "dependent", "text": "does the endpoint return json or xml"}
+{"set": "c", "label": "dependent", "text": "why is the footer overlapping the sidebar"}
+{"set": "c", "label": "dependent", "text": "how do the two proposals differ on cost"}
+{"set": "c", "label": "dependent", "text": "what is the expected delivery date"}
+{"set": "c", "label": "dependent", "text": "is a refund possible after cancellation"}
+{"set": "c", "label": "dependent", "text": "when will the refund arrive"}
+{"set": "c", "label": "independent", "text": "what causes the northern lights to appear"}
+{"set": "c", "label": "independent", "text": "how do vaccines train the immune system"}
+{"set": "c", "label": "independent", "text": "who painted the ceiling of the sistine chapel"}
+{"set": "c", "label": "independent", "text": "what is the difference between a virus and a bacterium"}
+{"set": "c", "label": "independent", "text": "why is the sky blue during the day"}
+{"set": "c", "label": "independent", "text": "how does a heat pump work in winter"}
+{"set": "c", "label": "independent", "text": "what are common symptoms of iron deficiency"}
+{"set": "c", "label": "independent", "text": "which countries border switzerland"}
+{"set": "c", "label": "independent", "text": "when did the berlin wall come down"}
+{"set": "c", "label": "independent", "text": "how many bones does an adult human have"}
+{"set": "c", "label": "independent", "text": "explain how public key cryptography works"}
+{"set": "c", "label": "independent", "text": "define compound interest with a simple example"}
+{"set": "c", "label": "independent", "text": "compare rust and go for writing command line tools"}
+{"set": "c", "label": "independent", "text": "what is the time complexity of merge sort"}
+{"set": "c", "label": "independent", "text": "how do i center a div with css flexbox"}
+{"set": "c", "label": "independent", "text": "how do i squash commits in git before pushing"}
+{"set": "c", "label": "independent", "text": "what is a good substitute for buttermilk in pancakes"}
+{"set": "c", "label": "independent", "text": "how long should i boil eggs for a soft yolk"}
+{"set": "c", "label": "independent", "text": "can you explain what a black hole is"}
+{"set": "c", "label": "independent", "text": "tell me about the history of the ottoman empire"}
+{"set": "c", "label": "independent", "text": "is dark chocolate healthier than milk chocolate"}
+{"set": "c", "label": "independent", "text": "are octopuses smarter than dogs"}
+{"set": "c", "label": "independent", "text": "do cats see better than humans at night"}
+{"set": "c", "label": "independent", "text": "does caffeine raise blood pressure in healthy adults"}
+{"set": "c", "label": "independent", "text": "what is the tallest mountain in south america"}
+{"set": "c", "label": "independent", "text": "what is the exchange rate between the dollar and the yen"}
+{"set": "c", "label": "independent", "text": "how does photosynthesis convert light into energy"}
+{"set": "c", "label": "independent", "text": "what are the symptoms of altitude sickness"}
+{"set": "c", "label": "independent", "text": "why do leaves change color in autumn"}
+{"set": "c", "label": "independent", "text": "what is the best time of year to visit iceland"}
+{"set": "d", "label": "dependent", "text": "why does loading take twice as long with caching enabled"}
+{"set": "d", "label": "dependent", "text": "which supplier did marcus end up picking"}
+{"set": "d", "label": "dependent", "text": "what happens to existing users after the switch"}
+{"set": "d", "label": "dependent", "text": "is version three backwards compatible with older clients"}
+{"set": "d", "label": "dependent", "text": "how do these figures compare with last quarter"}
+{"set": "d", "label": "dependent", "text": "what else could be causing timeouts"}
+{"set": "d", "label": "dependent", "text": "how come only half of the records showed up"}
+{"set": "d", "label": "dependent", "text": "does renaming the column break anything downstream"}
+{"set": "d", "label": "dependent", "text": "who signed off on the discount"}
+{"set": "d", "label": "dependent", "text": "why is chapter two so much shorter than chapter one"}
+{"set": "d", "label": "dependent", "text": "are there typos in the closing paragraph"}
+{"set": "d", "label": "dependent", "text": "did tests pass on windows"}
+{"set": "d", "label": "dependent", "text": "where should the logo go"}
+{"set": "d", "label": "dependent", "text": "would friday work for everyone"}
+{"set": "d", "label": "dependent", "text": "how much memory is left on the box"}
+{"set": "d", "label": "dependent", "text": "what was the reason for dropping support for mysql"}
+{"set": "d", "label": "dependent", "text": "can customers still export after downgrading"}
+{"set": "d", "label": "dependent", "text": "is there a way to make that shorter"}
+{"set": "d", "label": "dependent", "text": "should refunds be handled separately"}
+{"set": "d", "label": "dependent", "text": "what do reviewers usually complain about in this module"}
+{"set": "d", "label": "dependent", "text": "how many people have signed up since monday"}
+{"set": "d", "label": "dependent", "text": "does anyone on the list speak german"}
+{"set": "d", "label": "dependent", "text": "why was amsterdam ranked above berlin"}
+{"set": "d", "label": "dependent", "text": "what is wrong with option two"}
+{"set": "d", "label": "dependent", "text": "is parking included in the price"}
+{"set": "d", "label": "dependent", "text": "how far is the hotel from the station"}
+{"set": "d", "label": "dependent", "text": "what did the doctor recommend for the second week"}
+{"set": "d", "label": "dependent", "text": "when is the next payment due"}
+{"set": "d", "label": "dependent", "text": "explain the last step in more detail"}
+{"set": "d", "label": "dependent", "text": "tell me why the build is red"}
+{"set": "d", "label": "dependent", "text": "compare that with what we shipped in march"}
+{"set": "d", "label": "dependent", "text": "is monday still realistic"}
+{"set": "d", "label": "dependent", "text": "which of the vendors offers a trial"}
+{"set": "d", "label": "dependent", "text": "what would the total be with tax"}
+{"set": "d", "label": "dependent", "text": "how many vegetarian guests are coming"}
+{"set": "d", "label": "dependent", "text": "does the plan cover weekends"}
+{"set": "d", "label": "dependent", "text": "what is the shortest route between the stops"}
+{"set": "d", "label": "dependent", "text": "why are two of the charts empty"}
+{"set": "d", "label": "dependent", "text": "do we need approval for this"}
+{"set": "d", "label": "dependent", "text": "could you double check the maths"}
+{"set": "d", "label": "independent", "text": "what causes thunder during a storm"}
+{"set": "d", "label": "independent", "text": "how do noise cancelling headphones work"}
+{"set": "d", "label": "independent", "text": "why do onions make people cry"}
+{"set": "d", "label": "independent", "text": "what is the capital city of new zealand"}
+{"set": "d", "label": "independent", "text": "who discovered penicillin and when"}
+{"set": "d", "label": "independent", "text": "how does the immune system fight a cold"}
+{"set": "d", "label": "independent", "text": "what is the difference between baking soda and baking powder"}
+{"set": "d", "label": "independent", "text": "explain what an index fund is in plain english"}
+{"set": "d", "label": "independent", "text": "define opportunity cost with an everyday example"}
+{"set": "d", "label": "independent", "text": "compare tcp and udp for a beginner"}
+{"set": "d", "label": "independent", "text": "how do i reverse a linked list in python"}
+{"set": "d", "label": "independent", "text": "what is a closure in javascript"}
+{"set": "d", "label": "independent", "text": "how do i delete a remote branch in git"}
+{"set": "d", "label": "independent", "text": "what does chmod 755 mean on linux"}
+{"set": "d", "label": "independent", "text": "how many calories are in a boiled egg"}
+{"set": "d", "label": "independent", "text": "is honey safe for babies under one year old"}
+{"set": "d", "label": "independent", "text": "do sharks sleep while swimming"}
+{"set": "d", "label": "independent", "text": "are bananas technically berries"}
+{"set": "d", "label": "independent", "text": "does running damage your knees over time"}
+{"set": "d", "label": "independent", "text": "what is the population of singapore"}
+{"set": "d", "label": "independent", "text": "what are the main ingredients of pesto"}
+{"set": "d", "label": "independent", "text": "which vitamins help with tiredness"}
+{"set": "d", "label": "independent", "text": "when was the first moon landing"}
+{"set": "d", "label": "independent", "text": "where do sea turtles lay their eggs"}
+{"set": "d", "label": "independent", "text": "how long does paint take to dry in cold weather"}
+{"set": "d", "label": "independent", "text": "what is the largest desert in the world"}
+{"set": "d", "label": "independent", "text": "who wrote the novel frankenstein"}
+{"set": "d", "label": "independent", "text": "why does bread go stale faster in the fridge"}
+{"set": "d", "label": "independent", "text": "what is a normal resting heart rate for adults"}
+{"set": "d", "label": "independent", "text": "how does compound interest work on savings"}

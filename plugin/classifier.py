@@ -1,0 +1,204 @@
+"""Decide whether a follow-up should run beside the current turn or wait.
+
+A follow-up that needs the running turn's result, points at it, or asks Hermes
+to act must wait. A wrong "wait" costs a delay, which is what Hermes does
+anyway. A wrong "run now" can answer the wrong question, so every doubtful
+shape waits. ``router.py`` also hands the parallel run the recent conversation,
+because no word rule catches every message that leans on it.
+
+Shape only: no model call, no network, no state. English only. Text in any
+other language has no known question opener and stays in the queue.
+
+    python3 classifier.py "what is the boiling point of water at altitude"
+"""
+from __future__ import annotations
+
+import re
+import sys
+import unicodedata
+from typing import NamedTuple
+
+MIN_CHARS = 25
+MIN_CONTENT_WORDS = 2
+
+
+class Verdict(NamedTuple):
+    independent: bool
+    reason: str
+
+
+QUESTION_OPENERS = frozenset(
+    "what whats why how who whos when where which whose is are was were does did do can could should will would has have had "
+    "tell explain compare describe define any".split())
+
+STOP_WORDS = frozenset(
+    "the a an and or of to in on at for is are was were be been do does did so as by from "
+    "with you your me my i we us our about not but if than then too can will would should "
+    "could what why how who when where which much many more any".split())
+
+# "there" is absent on purpose: "are there any X" is an ordinary question.
+POINTERS = frozenset(
+    "it its this that these those them they one ones above below he she him her his hers "
+    "their theirs".split())
+
+# "The X" points at something the reader must already know, unless the phrase
+# says which X ("the capital of Peru") or everyone knows it ("the moon").
+_SHARED_WORLD = (
+    "same time|atmosphere|bible|body|brain|day|earth|economy|environment|equator|eu|euro|future|"
+    "heart|human|immune|industrial|internet|law|milky|moon|news|night|northern|ocean|past|planet|"
+    "pound|sea|sky|southern|stock|sun|uk|un|universe|us|usa|weather|web|west|world|yen|dollar|"
+    "best\\s+way|\\d{4}s?")
+# Things people name with "the" when they mean the work in this chat. "the
+# results of the 2024 election" says which results, so a following
+# preposition clears the noun; "the results" alone does not.
+_WORK_NOUNS = (
+    "account|agent|alarm|analysis|answer|api|app|application|appointment|approach(?:es)?|"
+    "attachment|backup|bill|booking|branch|budget|bug|build|bullets?|calculation|calendar|"
+    "candidates?|changes?|chapters?|chart|code|column|comments?|commit|config|correction|"
+    "customers?|database|dataset|deadline|deck|deploy|deployment|design|diagram|diff|docs?|"
+    "document|draft|email|error|event|feature|figures?|files?|findings?|fix|flights?|folder|"
+    "form|function|gateway|goal|graph|hotel|images?|import|input|introduction|invoices?|"
+    "issues?|items?|job|link|list|logs?|machine|meeting|merge|message|migration|notebook|"
+    "notes|numbers?|order|output|package|page|paragraph|parser|password|payment|photos?|"
+    "picks?|pipeline|plan|process|progress|project|proposal|pull request|pr|query|questions?|"
+    "queue|refactor|release|remaining|repo|repository|report|request|research|reservation|"
+    "response|restaurant|results?|rows?|schedule|schema|screenshots?|script|section|server|"
+    "service|sheet|site|slides?|source|spec|spreadsheet|staging|status|steps?|subagents?|"
+    "submission|suite|summary|table|task|team|template|tests?|thread|ticket|title|total|"
+    "transcript|trip|upload|vendors?|version|video|website|workflow")
+_CLEARING_PREPOSITION = r"(?!\s+(?:of|for|from|in|on|to|at|with|between|about|behind|during)\b)"
+
+# (reason, pattern). The first match names the reason; order is for the reader.
+_RULES = tuple((reason, re.compile(pattern, re.I)) for reason, pattern in (
+    ("quotes or replies to a message", r"^\s*\[replying\s+to|^\s*>"),
+    ("points into a list", (
+        r"\(\s*(?:\d+|[a-d])\s*\)|#\d"
+        r"|\b(?:option|point|part|step|item|version)\s*\d"
+        r"|\b(?:option|point|part|step|item|version)\s+(?:[b-d]\b|a\s*(?:[?.!,]|$))"
+        r"|\b(?:option|point|part|step)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten)\b"
+        r"|\b\d+\s*(?:st|nd|rd|th)\b(?![\s-]+(?:wedding[\s-]+)?(?:century|centuries|millennium|"
+        r"amendment|anniversary|birthday|dynasty|president)\b)"
+        r"|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|next|last|"
+        r"previous|other|final)\s+(?:one|option|point|part|step|answer|reply|message|pick|"
+        r"column|row|bullet|section|paragraph|chapter|approach|design|source|file|example|"
+        r"question|month|week|item|commit|version)\b"
+        r"|\bwhich\s+(?:one|option|version|approach|of\s+(?:the|these|those|them))\b"
+        r"|\b(?:the|both)\s+(?:two|three|four|five|both|other|rest|same|former|latter)\b"
+        r"|\bboth\s+\w+s\b(?!\s+and\b)")),
+    ("asks Hermes to do something", (
+        # Only verbs that ask for an explanation keep "can you ..." a question.
+        r"\b(?:can|could|will|would)\s+you\s+(?:please\s+|kindly\s+|also\s+|just\s+)?"
+        r"(?!(?:please|kindly|also|just)\b)"
+        r"(?!(?:explain|tell\s+me|describe|define|compare|recommend|suggest|name|list|give\s+me)\b)\w+"
+        r"|\btell\s+(?!me\b)\w+"
+        r"|\b(?:and|then|please|now|to)\s+(?:book|buy|cancel|commit|delete|deploy|email|fix|"
+        r"install|merge|message|move|notify|open|order|pay|post|publish|push|restart|run|save|"
+        r"schedule|send|ship|start|stop|submit|text|undo|upload|write)\b"
+        r"|\b(?:adjust|amend|append|bold|bolded|delete|edit|format|insert|modify|redo|refill|"
+        r"reformat|remind|remove|rename|replace|rerun|retitle|retry|revise|reword|rewrite|"
+        r"shorten|simplify|tweak|unbold|update)\b")),
+    ("asks about Hermes or its work", (
+        r"\b(?:are|were|have|had|did|do)\s+you\b(?!\s+(?:know|say|spell|pronounce)\b)"
+        r"|\bdid\s+you\s+\w+|\bas\s+you\s+\w+"
+        r"|\byou(?:'re|'ve|'d)\b"
+        r"|\byou\s+(?:are|were|just|have|had|did|end|ended|said|mentioned|recommended|suggested|"
+        r"gave|wrote|mean|meant|meaning|showed|quoted|cited|found|loaded|ran|used|made|created|"
+        r"built|listed|produced|generated|computed|calculated|estimated|provided|described|"
+        r"explained|proposed|drafted|shared|sent|linked|picked|chose)\b"
+        r"|\byours?\b")),
+    ("mentions the user's own things", (
+        r"\b(?:my|mine|our|ours|we|we're|we've)\b"
+        r"|\b(?:what|how|why|which|where|when|who)\s+(?:did|do|does|are|is|was|were)\s+us\b"
+        r"|\b(?:did|have|had|am|was)\s+I\b"
+        r"|\bI(?:'m|'ve|'d)\b"
+        r"|\bI\s+(?:said|mentioned|asked|told|wrote|meant|pasted|sent|shared|gave)\b")),
+    ("refers to earlier text", (
+        r"\b(?:above|earlier|previous|previously|aforementioned)\b"
+        r"|\b(?:what|how)\s+about\b"
+        r"|\balso\b(?!\s+(?:known|called|named|referred)\b)"
+        r"|\b(?:else|instead|afterwards?|anymore|same|again|another|similarly|likewise|either)\b"
+        r"|\b(?:as\s+well|too)\s*[?.!]*$"
+        r"|\b(?:better|worse|here|there)\s*[?.!]*$"
+        r"|\bany\s+other\b"
+        # A comparison with no "than" compares with something said before.
+        r"|\b(?:an?|any|some)\s+(?:better|worse|cheaper|faster|shorter|longer|simpler|smaller|"
+        r"bigger|larger|safer|cleaner|quicker|easier|stronger|nicer|catchier|clearer)\b(?!.*\bthan\b)")),
+    ("asks about progress", (
+        r"\b(?:so\s+far|yet|remaining|still|finished|pending|ongoing|blocking|left\s+to\s+do|"
+        r"next\s+steps?|questions\s+left|how\s+is\s+\w+\s+\w+\s+going)\b"
+        r"|\b(?:ready|done|complete|completed)\s*(?:[?.!]*$|to\b|for\b)"
+        r"|\bhas\s+the\b|\bhave\s+the\b|\bright\s+now\s*[?.!]*$")),
+    ("names something in this chat", (
+        r"\bthe\s+(?:(?!(?:of|for|from|in|on|to|at|with|between|about|and|or|is|are|was|were)\b)[\w'-]+\s+){0,2}?"
+        r"(?:" + _WORK_NOUNS + r")\b" + _CLEARING_PREPOSITION +
+        r"|\bthe\s+(?!(?:" + _SHARED_WORLD + r")\b)"
+        r"(?!(?:[\w'-]+\s+){1,4}(?:of|in|between|behind)\b)"
+        r"|\beach\s*[?.!]*$"
+        r"|\bwhich\s+\w+\s+(?:has|have|is|are|was|were)\b"
+        r"|\b(?:in\s+production|staging|overnight)\b"
+        r"|\bhow\s+many\s+\w+\s+(?:were|was|are\s+left)\b"
+        r"|\bthe\s+(?:status|progress|deadline|goal|next|current\s+(?:status|state|progress))\b"
+        r"|\bthis\s+\w+")),
+))
+# "what's the difference" must be scanned as "what is the difference".
+_WH_CONTRACTION = re.compile(r"\b(what|where|when|who|why|how)'s\b", re.I)
+_TIMESTAMP = re.compile(
+    r"^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? [+-]\d{2}(?::?\d{2})?\]\s*")
+# "the Berlin Wall" is a name, so it says which one.
+_PROPER_NAME = re.compile(r"\b[Tt]he\s+(?=[A-Z])")
+_TIME_IDIOM = re.compile(r"\b(?:these|those)\s+days\b", re.I)
+_SENTENCE_BREAK = re.compile(r"[?!.;]+\s+|\n+")
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def _words(text):
+    return [word for word in (raw.replace("'", "") for raw in _WORD.findall(text.lower())) if word]
+
+
+def _hidden_characters(text):
+    """Controls, format characters and loose combining marks can hide a pointer word."""
+    for char in text:
+        category = unicodedata.category(char)
+        if category == "Cf" or (category == "Cc" and char not in "\n\r\t"):
+            return True
+    return any(unicodedata.category(char) in ("Mn", "Me") for char in unicodedata.normalize("NFKC", text))
+
+
+def classify(text) -> Verdict:
+    """Classify one follow-up. Never raises; anything unexpected is dependent."""
+    if not isinstance(text, str) or not text.strip():
+        return Verdict(False, "empty")
+    if _hidden_characters(text):
+        return Verdict(False, "contains hidden characters")
+    body = unicodedata.normalize("NFKC", text).replace("\u2019", "'").replace("\u2018", "'").strip()
+    body = _TIMESTAMP.sub("", body).strip()
+    scan = _TIME_IDIOM.sub(" ", _WH_CONTRACTION.sub(r"\1 is", _PROPER_NAME.sub("", body)))
+
+    sentences = [words for words in map(_words, _SENTENCE_BREAK.split(scan)) if words]
+    if not sentences or any(words[0] not in QUESTION_OPENERS for words in sentences):
+        return Verdict(False, "not a plain question")
+    for reason, pattern in _RULES:
+        if pattern.search(scan):
+            return Verdict(False, reason)
+    words = [word for sentence in sentences for word in sentence]
+    if POINTERS.intersection(words):
+        return Verdict(False, "uses a pointer word")
+    if len(body) < MIN_CHARS or sum(
+            len(word) >= 3 and word not in STOP_WORDS for word in words) < MIN_CONTENT_WORDS:
+        return Verdict(False, "too short to stand alone")
+    return Verdict(True, "stands on its own")
+
+
+def main(argv=None):
+    texts = list(sys.argv[1:] if argv is None else argv)
+    if not texts:
+        print('usage: classifier.py "message" ["message" ...]', file=sys.stderr)
+        return 2
+    for text in texts:
+        verdict = classify(text)
+        print("%-8s %-34s %s" % ("PARALLEL" if verdict.independent else "QUEUE", verdict.reason, ascii(text)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
