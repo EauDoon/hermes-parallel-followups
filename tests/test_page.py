@@ -22,7 +22,7 @@ EXTRA = [
     "", "  ", "?", "make it shorter", "What\u2019s the difference between TCP and UDP?", "When did the Berlin Wall come down?",
     "what is the capi\u0301tal of France today", "what is \u200bthe capital of France", "[replying to: x] what is a closure in js",
     "[Fri 2026-12-18 09:00:00 +08] how do vaccines train the immune system", "how do I say caf\u00e9 in Japanese politely",
-    "why are fewer people driving these days in Europe", "what is a closure?\nhow does it work", "which is better, option b or c",
+    "why are fewer people driving these days in Europe", "what is a closure?\nhow does it work", "which is better, option b or c", "why " + "x" * 1000,
 ]
 
 

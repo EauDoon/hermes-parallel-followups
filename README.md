@@ -89,7 +89,7 @@ The first row is the risky one, and it is why a parallel run gets the recent cha
 - **Tools.** A parallel run has the same tools as `/bg`. Messages that ask Hermes to act are meant to wait, but in `all` mode they run beside the task. Two runs can then change the same file.
 - **Privacy.** The plugin sends nothing anywhere itself. The recent chat goes to the model that the chat already uses.
 - **Groups.** Hermes decides who shares a session. If a group shares one, a parallel run can read that shared chat.
-- **Memory.** Counts and pending answers are kept in memory and are lost at a restart.
+- **Memory.** Counts and pending answers are kept in memory and are lost at a restart. An answer is also not handed back if the chat gets a new session first, for example after `/new` or with `compression.in_place: false`.
 
 If follow-ups still wait, send `/parallel`. It names the reason.
 
@@ -110,7 +110,7 @@ python3 tests/run_offline.py        # needs only Python 3.10 or later
 python3 tests/e2e_plugin.py         # needs an installed Hermes
 ```
 
-The second command starts a real Hermes gateway with its Discord adapter and a stand-in model on your machine, and checks 18 behaviours. No live chat service or paid model is part of the tests. CI runs it on Hermes v1.0.0 and v1.0.8 for each change, and every Monday on the latest release.
+The second command starts a real Hermes gateway with its Discord adapter and a stand-in model on your machine, and checks 19 behaviours. No live chat service or paid model is part of the tests. CI runs it on Hermes v1.0.0 and v1.0.8 for each change, and every Monday on the latest release.
 
 ## License
 

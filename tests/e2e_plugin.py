@@ -141,11 +141,11 @@ async def main(port):
     runner._busy_input_mode = "queue"
     count = iter(range(1, 1000))
 
-    async def say(text, user="42", **more):
+    async def say(text, user="42", chat="room", wait=1.3, **more):
         event = MessageEvent(text=text, message_id="m%d" % next(count), source=adapter.build_source(
-            chat_id="room", chat_type="dm", user_id=user), **more)
+            chat_id=chat, chat_type="dm", user_id=user), **more)
         asyncio.create_task(adapter.handle_message(event))
-        await asyncio.sleep(0.9)  # past Hermes's 0.35 s text debounce
+        await asyncio.sleep(wait)  # past Hermes's 0.35 s text debounce
 
     def asked(text):
         return [r for r in Model.seen if r["last"].startswith(text)]
@@ -186,6 +186,18 @@ async def main(port):
     await say("how do vaccines train the immune system")
     check("a finished run frees its slot", await until(lambda: shown("how do vaccines")), sent)
 
+    # One person, two busy chats, the same question with a dash, sent together.
+    # Hermes rewrites the dash, and each run must see its own chat only.
+    await say(SLOW + " in the second chat", chat="other")
+    await until(lambda: asked(SLOW + " in the second chat"))
+    same = "how do sharks sleep \u2014 what keeps water moving over gills"
+    await say(same, chat="other", wait=0)
+    await say(same)
+    await until(lambda: len(asked("how do sharks sleep")) == 2)
+    pair = [r["last"] for r in asked("how do sharks sleep")]
+    check("the same question in two chats gets two contexts", len(pair) == 2 and sorted(
+        ("marmalade" in text, "in the second chat" in text) for text in pair) == [(False, True), (True, False)], pair)
+
     # 4. Someone who may not talk to Hermes gains nothing.
     before = len(Model.seen)
     await say("what is the tallest mountain in south america", user="666")
@@ -195,7 +207,7 @@ async def main(port):
     # 5. The command reports without waiting for the turn.
     await say("/parallel")
     check("/parallel answers during the turn", await until(
-        lambda: any("2 in parallel" in s for s in sent)), sent[-2:])
+        lambda: any("4 in parallel" in s for s in sent)), sent[-2:])
     await say("/parallel why make it shorter")
     check("/parallel why explains", any("Waits in the queue" in s for s in sent), sent[-1:])
 

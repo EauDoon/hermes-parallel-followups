@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check plugin/router.py against stand-ins for the gateway. tests/e2e_plugin.py uses the real one."""
+import contextvars
 import importlib.util
 import logging
 from pathlib import Path
@@ -21,6 +22,10 @@ estop = types.ModuleType("agent.estop")
 estop.paused_reply = lambda: None
 sys.modules["agent"] = types.ModuleType("agent")
 sys.modules["agent.estop"] = estop
+approval = types.ModuleType("approval")
+approval.clarify_gateway = SimpleNamespace(has_pending=lambda key: False)
+approval.slash_confirm = SimpleNamespace(get_pending=lambda key: None)
+sys.modules["approval"] = approval
 
 QUESTION = "how do vaccines train the immune system"
 OTHER = "why is the sky blue during the day"
@@ -31,6 +36,7 @@ class Gateway:
     def __init__(self, **answers):
         self.mode, self.running, self.access, self.muted, self.allowed = "queue", True, None, False, True
         self._draining = False
+        self.update_prompt = False
         self.__dict__.update(answers)
 
     def _session_key_for_source(self, source):
@@ -42,7 +48,10 @@ class Gateway:
     def _is_session_running(self, key):
         return self.running
 
-    def _is_user_authorized(self, source):
+    def _peek_session_state(self, key):
+        return SimpleNamespace(persistent=SimpleNamespace(update_prompt_pending=self.update_prompt))
+
+    def _is_user_authorized_for_source(self, source):
         return self.allowed
 
     def _check_slash_access(self, source, name):
@@ -66,11 +75,10 @@ class Store:
         return self.history
 
 
-def event(text=QUESTION, chat="one", user="u1", busy=True, thread=None, bot=False, **more):
+def event(text=QUESTION, chat="one", busy=True, thread=None, bot=False, **more):
     fields = dict(text=text, _busy_observed=busy, internal=False, message_type=SimpleNamespace(value="text"),
                   media_urls=[], reply_to_text=None, reply_to_message_id=None,
-                  source=SimpleNamespace(chat=chat, platform=SimpleNamespace(value="telegram"), user_id=user,
-                                         thread_id=thread, is_bot=bot))
+                  raw_message=None, source=SimpleNamespace(chat=chat, thread_id=thread, is_bot=bot))
     fields.update(more)
     return SimpleNamespace(**fields)
 
@@ -91,8 +99,9 @@ def reason(router):
     return router.state.counts.most_common(1)[0][0] if router.state.counts else None
 
 
-def start(router, text=QUESTION, task="bg_1", user="u1", platform="telegram"):
-    return router.before_model(session_id=task, task_id=task, user_message=text, platform=platform, sender_id=user)
+def start(router, task="bg_1"):
+    """The /bg run of the message this context handled last."""
+    return router.before_model(session_id=task, task_id=task, user_message="Hermes may reword this")
 
 
 def test_only_busy_plain_text():
@@ -107,13 +116,17 @@ def test_only_busy_plain_text():
             ({"message_type": SimpleNamespace(value="voice")}, {}, "has an attachment"),
             ({"reply_to_text": "hello"}, {}, "replies to a message"),
             ({"reply_to_message_id": "9"}, {}, "replies to a message"),
+            ({"reply_to_message_id": "9", "thread": "t1"}, {}, "replies to a message"),
             ({"reply_to_message_id": "t1", "thread": "t1"}, {}, "parallel"),  # a Slack thread
+            ({"reply_to_message_id": "9", "thread": "t1", "raw_message": {
+                "m.relates_to": {"is_falling_back": True}}}, {}, "parallel"),  # a Matrix thread
             ({"text": "make it shorter"}, {}, "not a plain question"),
             ({}, {"allowed": False}, "sender is not authorized"),
             ({}, {"mode": "interrupt"}, "chat is not in queue mode"),
             ({}, {"running": False}, "no turn is running"),
             ({}, {"access": "denied"}, "sender may not use /bg"),
             ({}, {"muted": True}, "chat is muted"),
+            ({}, {"update_prompt": True}, "Hermes is waiting for an answer"),
             ({}, {"_draining": True}, "gateway is stopping")):
         router, _ = make()
         result = router.on_message(event(**changes), Gateway(**gateway), Store())
@@ -186,6 +199,12 @@ def test_open_question_blocks():
     gateway.running = False
     router.on_message(event(), gateway, Store())  # an idle chat has no open question
     assert not router.state.prompts
+    gateway.running = True
+    for module, name in ((approval.clarify_gateway, "has_pending"), (approval.slash_confirm, "get_pending")):
+        before = getattr(module, name)
+        setattr(module, name, lambda key: {"id": 1})
+        assert make()[0].on_message(event(), gateway, Store()) is None, name
+        setattr(module, name, before)
 
 
 def test_context():
@@ -200,18 +219,30 @@ def test_context():
     assert "SECRET" not in context
     assert context.count("write the report") == 1  # only as the running task
 
-    # Someone else's identical /bg gets nothing, on any platform.
-    for other in ({"user": "u2"}, {"platform": "discord"}, {"text": OTHER}):
-        router, _ = make()
-        router.on_message(event(), Gateway(), Store(history))
-        assert start(router, **other) is None, other
-        assert start(router) is not None and start(router, task="bg_2") is None  # one use
+    # Two chats ask the same thing at once. Each run gets its own chat, in any
+    # order, once. A /bg the user typed gets nothing.
+    class Named(Store):
+        def load_transcript(self, session_id):
+            return [{"role": "user", "content": "history of " + session_id}]
+    router, _ = make()
+    contexts = {chat: contextvars.copy_context() for chat in ("dm", "group")}
+    for chat, context in contexts.items():
+        assert context.run(router.on_message, event(chat=chat), Gateway(), Named())
+    for number, chat in enumerate(("group", "dm")):
+        found = contexts[chat].run(start, router, "bg_%d" % number)["context"]
+        assert "history of sid:" + chat in found and found.count("history of") == 1
+        assert contexts[chat].run(start, router, "bg_9") is None
+    typed = contextvars.copy_context()
+    assert router.on_message(event(chat="three"), Gateway(), Named())
+    typed.run(router.on_message, event("/bg " + QUESTION), Gateway(), Named())
+    assert typed.run(start, router, "bg_5") is None
 
     router, _ = make(context_messages=0)
     router.before_model(session_id="sid:one", task_id="t", user_message="write the report")
     router.on_message(event(), Gateway(), Store(history))
     context = start(router)["context"]
     assert "Miso" not in context and "write the report" not in context
+    assert "You cannot see the chat" in context and "below" not in context
 
     # Bounded, and an unreadable history is not fatal.
     long = [{"role": "user", "content": "x" * 5000 + str(n)} for n in range(60)]

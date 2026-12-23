@@ -20,11 +20,17 @@ import logging
 import threading
 import time
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from .classifier import classify
 
 logger = logging.getLogger(__name__)
+
+# The reservation of the message being handled. Hermes starts the /bg run from
+# the same context, so the run finds its own reservation and no other: matching
+# by text could hand one chat's history to a run in another chat.
+_current = ContextVar("parallel_followups_run", default=None)
 
 MODES = ("independent", "all", "off")
 DEFAULTS = {
@@ -47,7 +53,7 @@ SESSIONS_KEPT = 256
 
 # Host functions the router calls. Without all of them it never routes.
 NEEDED = ("_session_key_for_source", "_effective_busy_input_mode", "_is_session_running",
-          "_is_user_authorized", "_check_slash_access")
+          "_is_user_authorized_for_source", "_check_slash_access", "_peek_session_state")
 
 
 class HostChanged(Exception):
@@ -59,8 +65,6 @@ class Run:
     session_key: str
     session_id: str
     text: str
-    platform: str
-    sender_id: str
     store: object
     born: float
     task_id: str = ""
@@ -137,6 +141,7 @@ class Router:
 
     def on_message(self, event=None, gateway=None, session_store=None, **_):
         """``pre_gateway_dispatch``: return a rewrite, or None to leave the message alone."""
+        _current.set(None)
         try:
             reason = self._decide(event, gateway, session_store)
         except HostChanged as missing:
@@ -170,6 +175,8 @@ class Router:
         if settings["mode"] == "off":
             return "routing is off"
         source = event.source
+        if not gateway._is_user_authorized_for_source(source):
+            return "sender is not authorized"
         if getattr(source, "is_bot", False):
             return "sent by a bot"
         kind = getattr(event, "message_type", None)
@@ -188,21 +195,23 @@ class Router:
         session_id = store.peek_session_id(session_key) if hasattr(store, "peek_session_id") else ""
         return self._reserve(settings, Run(
             session_key=session_key, session_id=session_id or "", text=text.strip(),
-            platform=str(getattr(source.platform, "value", source.platform) or ""),
-            sender_id=str(getattr(source, "user_id", "") or ""), store=store, born=self._clock()))
+            store=store, born=self._clock()))
 
     @staticmethod
     def _is_reply(event):
         if getattr(event, "reply_to_text", None):
             return True
         anchor = getattr(event, "reply_to_message_id", None)
-        # Slack names the thread itself on every message of a thread.
+        # In a thread, Slack names the thread on every message, and a Matrix
+        # client may name the latest message for clients that show no threads.
+        raw = getattr(event, "raw_message", None)
+        relation = raw.get("m.relates_to") if isinstance(raw, dict) else None
+        if isinstance(relation, dict) and relation.get("is_falling_back") is True:
+            return False
         return bool(anchor) and str(anchor) != str(getattr(event.source, "thread_id", None))
 
     def _blocked(self, event, gateway, source, session_key):
         """Why Hermes itself would not want a new run now, or None."""
-        if not gateway._is_user_authorized(source):
-            return "sender is not authorized"
         if gateway._effective_busy_input_mode(source) != "queue":
             return "chat is not in queue mode"
         if not gateway._is_session_running(session_key):
@@ -220,10 +229,20 @@ class Router:
         from agent.estop import paused_reply
         if paused_reply():
             return "Hermes is paused"
+        if self._awaits_answer(gateway, session_key):
+            return "Hermes is waiting for an answer"  # this message may be that answer
+        return None
+
+    def _awaits_answer(self, gateway, session_key):
         with self._lock:
             if session_key in self.state.prompts.values():
-                return "Hermes is waiting for an answer"  # this message may be that answer
-        return None
+                return True
+        # These two can be open without a hook that reports them.
+        from approval import clarify_gateway, slash_confirm
+        if clarify_gateway.has_pending(session_key) or slash_confirm.get_pending(session_key):
+            return True
+        state = gateway._peek_session_state(session_key)
+        return bool(state is not None and state.persistent.update_prompt_pending)
 
     # Slots
 
@@ -240,33 +259,31 @@ class Router:
                     other.session_key == run.session_key for other in runs) >= settings["max_per_session"]:
                 return "all parallel slots are in use"
             runs.append(run)
+            _current.set(run)
             return "parallel"
 
-    def _claim(self, text, task_id, platform, sender_id):
-        """Tie a started /bg run to its reservation. The sender must match, so a
-        person's own /bg never receives another chat's context."""
+    def _claim(self, task_id):
+        """Tie a started /bg run to its reservation. None for a /bg the user typed."""
+        run = _current.get()
         with self._lock:
             self._expire()
-            for run in self.state.runs:
-                if not run.task_id and (run.text, run.platform, run.sender_id) == (
-                        text, str(platform or ""), str(sender_id or "")):
-                    run.task_id, run.born = task_id, self._clock()
-                    return run
-        return None
+            if run is None or run.task_id or not any(run is other for other in self.state.runs):
+                return None
+            run.task_id, run.born = task_id, self._clock()
+            return run
 
     # Turns
 
-    def before_model(self, session_id="", task_id="", user_message="", platform="", sender_id="", **_):
+    def before_model(self, session_id="", task_id="", user_message="", **_):
         """``pre_llm_call``: give context to a parallel run, or its answer to the main chat."""
-        text = plain_text(user_message).strip()
         if str(task_id).startswith("bg_"):
-            run = self._claim(text, task_id, platform, sender_id)
+            run = self._claim(task_id)
             return {"context": self._context_for(run)} if run else None
         if not session_id:
             return None
         with self._lock:
             self.state.running.pop(session_id, None)
-            self.state.running[session_id] = clip(text, MESSAGE_CHARS)
+            self.state.running[session_id] = clip(plain_text(user_message), MESSAGE_CHARS)
             while len(self.state.running) > SESSIONS_KEPT:
                 del self.state.running[next(iter(self.state.running))]
             answers = self.state.answers.pop(session_id, None)
@@ -280,7 +297,7 @@ class Router:
     def _context_for(self, run):
         limit = self.settings()["context_messages"]
         with self._lock:
-            running = self.state.running.get(run.session_id, "")
+            running = self.state.running.get(run.session_id, "") if limit else ""
         lines = self._recent(run, limit, running) if limit else []
         note = ("[This question arrived while another task of the same chat was running. Answer only this "
                 "question, now. Do not continue, repeat or change the running task. ")
@@ -291,7 +308,7 @@ class Router:
                  "the running task, say so in one sentence instead of guessing.]"]
         if lines:
             parts.append("Recent chat, oldest first:\n" + "\n".join(lines))
-        if running and limit:
+        if running:
             parts.append("Running task, not finished:\n" + running)
         return "\n\n".join(parts)
 
