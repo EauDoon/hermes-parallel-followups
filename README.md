@@ -116,6 +116,14 @@ hermes plugins remove parallel-followups
 
 Old versions joined separate follow-ups into one turn. This project began as two source patches for that. They are still here, with their limits, in [Source patches](docs/SOURCE_PATCHES.md). The bug and its fix are in the [case study](docs/CASE_STUDY.md). Offline tools for people who run the patches on many checkouts are in [Fleet tools](docs/FLEET_TOOLS.md).
 
+For saved aggregate reports, coverage alone can hide a tiny sample. Require a minimum number of usable messages per site and check how much the pooled queue share could have grown, including unclassified rows in either period.
+
+```sh
+python3 tools/transcript_report.py --prior east old-east.json --site east east.json --min-site-usable 50 --max-queue-increase 5
+```
+
+Read `sample_shortfalls` for the missing counts at each reported site in each snapshot. The queue change is in percentage points over all user rows, including added and removed sites. Only an upper bound at or below the limit passes. An empty snapshot gives an unknown result.
+
 ## Tests
 
 ```bash
