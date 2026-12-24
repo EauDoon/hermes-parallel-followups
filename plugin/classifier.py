@@ -212,8 +212,74 @@ def classify(text) -> Verdict:
     return Verdict(True, "stands on its own")
 
 
+def evaluate(argv):
+    """Score labelled examples offline. Reports refer to input lines, never message text."""
+    import argparse
+    import json
+    from contextlib import nullcontext
+
+    parser = argparse.ArgumentParser(description=evaluate.__doc__)
+    parser.add_argument("--evaluate", required=True, metavar="JSONL", help="labelled messages or - for stdin")
+    parser.add_argument("--set", dest="subset", help="only count this labelled set")
+    parser.add_argument("--max-wrong-parallel", type=int, metavar="N")
+    parser.add_argument("--max-missed-parallel", type=int, metavar="N")
+    args = parser.parse_args(argv)
+    caps = {"wrong_parallel": args.max_wrong_parallel, "missed_parallel": args.max_missed_parallel}
+    if any(value is not None and value < 0 for value in caps.values()):
+        parser.error("limits must be nonnegative")
+    if args.subset is not None and not args.subset.strip():
+        parser.error("provide a set name")
+
+    def counts():
+        return dict(rows=0, dependent=0, independent=0, wrong_parallel=0, missed_parallel=0)
+
+    totals, sets, mistakes = counts(), {}, []
+    try:
+        source = nullcontext(sys.stdin) if args.evaluate == "-" else open(args.evaluate, encoding="utf-8")
+        with source as stream:
+            for number, line in enumerate(stream, 1):
+                try:
+                    row = json.loads(line)
+                except (ValueError, RecursionError):
+                    parser.error("invalid JSON on line %d" % number)
+                if not isinstance(row, dict) or row.get("label") not in ("dependent", "independent"):
+                    parser.error("expected a dependent or independent label on line %d" % number)
+                name, text = row.get("set"), row.get("text")
+                if not all(isinstance(value, str) and value.strip() for value in (name, text)):
+                    parser.error("expected a set name and message text on line %d" % number)
+                if args.subset is not None and name != args.subset:
+                    continue
+                label = row["label"]
+                verdict = classify(text)
+                wrong = verdict.independent != (label == "independent")
+                error = "wrong_parallel" if verdict.independent else "missed_parallel"
+                if wrong:
+                    mistakes.append(dict(line=number, error=error, reason=verdict.reason))
+                for stats in (totals, sets.setdefault(name, counts())):
+                    stats["rows"] += 1
+                    stats[label] += 1
+                    if wrong:
+                        stats[error] += 1
+    except (OSError, UnicodeError):
+        parser.error("cannot read the labelled messages as UTF-8")
+    if not totals["rows"]:
+        parser.error("no labelled messages selected")
+    failures = []
+    for error, label in (("wrong_parallel", "dependent"), ("missed_parallel", "independent")):
+        if caps[error] is not None:
+            if not totals[label]:
+                parser.error("no %s examples for the requested limit" % label)
+            if totals[error] > caps[error]:
+                failures.append(error)
+    print(json.dumps(dict(totals=totals, sets=sets, mistakes=mistakes, limits=caps,
+                          exceeded=failures, ok=not failures), indent=2))
+    return int(bool(failures))
+
+
 def main(argv=None):
     texts = list(sys.argv[1:] if argv is None else argv)
+    if texts and texts[0] == "--evaluate":
+        return evaluate(texts)
     if not texts:
         print('usage: classifier.py "message" ["message" ...]', file=sys.stderr)
         return 2

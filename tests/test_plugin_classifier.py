@@ -62,6 +62,30 @@ def main():
                           "how do vaccines train the immune system", "make it shorter"],
                          capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
     assert [line.split()[0] for line in run.stdout.splitlines()] == ["PARALLEL", "QUEUE"], run.stdout
+    # Exercise the public evaluator independently of the frozen score bounds.
+    def score(rows, *options):
+        return subprocess.run([sys.executable, str(ROOT / "plugin/classifier.py"), "--evaluate", "-", *options],
+                              input="".join(json.dumps(row) + "\n" for row in rows),
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+    sample = [{"set": "x", "label": "independent", "text": "How do noise cancelling headphones work?"},
+              {"set": "y", "label": "dependent", "text": "What makes a rainbow form after rain?"},
+              {"set": "y", "label": "independent", "text": "Make it shorter"}]
+    result = score(sample, "--max-wrong-parallel", "0", "--max-missed-parallel", "1")
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["totals"] == dict(rows=3, dependent=1, independent=2, wrong_parallel=1, missed_parallel=1)
+    assert report["exceeded"] == ["wrong_parallel"] and not report["ok"]
+    assert [row["line"] for row in report["mistakes"]] == [2, 3]
+    assert all(row["text"] not in result.stdout for row in sample)
+    assert score(sample, "--max-wrong-parallel", "1").returncode == 0
+    assert score(sample, "--max-missed-parallel", "0").returncode == 1
+    assert score(sample, "--set", "x", "--max-missed-parallel", "0").returncode == 0
+    assert score(sample, "--set", "x", "--max-wrong-parallel", "0").returncode == 2
+    assert score(sample, "--set", "unknown").returncode == 2
+    for invalid in ([], sample + [None], [{"text": "omitted label"}]):
+        result = score(invalid)
+        assert result.returncode == 2 and not result.stdout
     print("PLUGIN_CLASSIFIER_OK")
 
 

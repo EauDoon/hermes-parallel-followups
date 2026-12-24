@@ -6,6 +6,7 @@ All notable changes to the plugin, the source patches and the offline tools are 
 
 ### Added
 
+- Evaluate labelled follow-ups from JSONL, locate classification mistakes by line and check separate limits on mistaken dispatches and avoidable waits.
 - `/parallel slots` shows running work, unclaimed reservations, their next expiry and free global slots.
 
 ### Fixed
