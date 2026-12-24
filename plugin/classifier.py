@@ -216,7 +216,6 @@ def evaluate(argv):
     """Score labelled examples offline. Reports refer to input lines, never message text."""
     import argparse
     import json
-    from contextlib import nullcontext
 
     parser = argparse.ArgumentParser(description=evaluate.__doc__)
     parser.add_argument("--evaluate", required=True, metavar="JSONL", help="labelled messages or - for stdin")
@@ -235,9 +234,13 @@ def evaluate(argv):
 
     totals, sets, mistakes = counts(), {}, []
     try:
-        source = nullcontext(sys.stdin) if args.evaluate == "-" else open(args.evaluate, encoding="utf-8")
-        with source as stream:
+        # A pipe follows the locale unless told otherwise, which is not UTF-8 on
+        # most Windows computers. Editors there also add a byte order mark.
+        source = sys.stdin.fileno() if args.evaluate == "-" else args.evaluate
+        with open(source, encoding="utf-8-sig", closefd=args.evaluate != "-") as stream:
             for number, line in enumerate(stream, 1):
+                if not line.strip():
+                    continue
                 try:
                     row = json.loads(line)
                 except (ValueError, RecursionError):
