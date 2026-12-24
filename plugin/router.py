@@ -17,6 +17,7 @@ Any doubt, error or missing host function leaves the message in the queue.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import threading
 import time
@@ -389,23 +390,57 @@ class Router:
 
     # /parallel
 
+    def _slot_report(self, settings):
+        """Describe occupied slots without listing chats, task IDs or message text."""
+        for key in ("max_total", "max_per_session"):
+            low, high = LIMITS[key]
+            if type(settings[key]) is not int or not low <= settings[key] <= high:
+                return "Routing is off. Check the %s setting." % key
+        with self._lock:
+            self._expire()
+            now = self._clock()
+            runs = self.state.runs
+            waiting = [run.born + UNCLAIMED_SECONDS for run in runs if not run.task_id]
+            running = len(runs) - len(waiting)
+            free = max(0, settings["max_total"] - len(runs))
+        lines = ["Running: %d" % running, "Waiting to start: %d" % len(waiting),
+                 "Free globally: %d" % free, "Per-chat limit: %d" % settings["max_per_session"]]
+        if waiting:
+            seconds = max(0, math.ceil(min(waiting) - now))
+            lines.append("Next unclaimed reservation expires in %ds unless it starts." % seconds)
+        if settings["mode"] == "off":
+            lines.append("Routing is off.")
+        elif not settings["max_per_session"] or not settings["max_total"]:
+            lines.append("A zero limit keeps follow-ups in the queue.")
+        return "\n".join(lines)
+
     def command(self, args=""):
-        """``/parallel [status | why <message>]``. Reports counts, never message text."""
+        """``/parallel [status | slots | why <message>]``. Reports counts, never message text."""
         word, _, rest = (args or "").strip().partition(" ")
         why = word.lower() == "why" and rest.strip()
-        if not why and word.lower() not in ("", "status"):
-            return "Usage: /parallel [status | why <message>]"
+        if not why and (word.lower() not in ("", "status", "slots") or rest.strip()):
+            return "Usage: /parallel [status | slots | why <message>]"
         settings = self.settings()
         with self._lock:
             self._expire()
             active, counts, problem = len(self.state.runs), Counter(self.state.counts), self.state.problem
         if problem:
             return "Parallel follow-ups cannot run here: %s. Messages stay in the queue." % problem
+        if word.lower() == "slots":
+            return self._slot_report(settings)
         if why:
             verdict = classify(rest)
             runs, reason = {"off": (False, "routing is off"), "all": (True, "mode is all")}.get(
                 settings["mode"], verdict)
-            return ("Runs in parallel: " if runs else "Waits in the queue: ") + reason
+            if runs:
+                for limit in ("max_total", "max_per_session"):
+                    if settings[limit] == 0:
+                        return "Waits in the queue: %s is zero" % limit
+                if active >= settings["max_total"]:
+                    return "Waits in the queue: all global slots are in use"
+                # Command callbacks receive no source chat, so its occupancy is unknown.
+                return "Runs in parallel: %s (if this chat has room and the gateway allows it)" % reason
+            return "Waits in the queue: " + reason
         parallel = counts.pop("parallel", 0)
         lines = ["Parallel follow-ups: %s (limit %s for each chat, %s in total)" % (
             {"independent": "on", "all": "on for every follow-up", "off": "off"}[settings["mode"]],
