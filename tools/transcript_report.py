@@ -242,10 +242,29 @@ def _queue_ceiling(row, limit):
     return result
 
 
+def _queue_increase(previous, current, limit):
+    """Bound the pooled change when excluded rows in either snapshot could have queued."""
+    result = dict(limit_points=limit, lower_points=None, upper_points=None, decision="unknown")
+    if not previous["user_rows"] or not current["user_rows"]:
+        return result
+
+    def bounds(row):
+        n = row["user_rows"]
+        return Fraction(100 * row["queued"], n), Fraction(100 * (n - row["background"]), n)
+
+    prior_low, prior_high = bounds(previous)
+    current_low, current_high = bounds(current)
+    lower, upper = current_low - prior_high, current_high - prior_low
+    cap = Fraction(limit)
+    result.update(lower_points=round(float(lower), 6), upper_points=round(float(upper), 6),
+                  decision="met" if upper <= cap else "exceeded" if lower > cap else "indeterminate")
+    return result
+
+
 def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
                  site_queue_ceiling=None, explain_queue_change=False, rename_sites=(),
                  max_site_increase=None, matched_queue=False, min_site_coverage=None,
-                 min_paired_coverage=None):
+                 min_paired_coverage=None, min_site_usable=None, max_queue_increase=None):
     sites, failed = _read_sites(current)
     errors = {"current": failed} if failed else {}
     report = {"current": _pool(sites), "sites": sites, "failed_reports": errors}
@@ -289,6 +308,25 @@ def fleet_report(current, prior, *, standardize_queue=False, queue_ceiling=None,
                       added=sorted(sites.keys() - previous.keys()),
                       removed=sorted(previous.keys() - sites.keys()))
     report["ok"] = not errors
+    if min_site_usable is not None:
+        if type(min_site_usable) is not int or min_site_usable < 1:
+            raise ValueError("a positive number of usable messages is required")
+        snapshots = {"current": sites}
+        if prior:
+            snapshots["prior"] = previous
+        deficits = {
+            side: {key: min_site_usable - row["usable"] for key, row in rows.items()
+                   if row["usable"] < min_site_usable}
+            for side, rows in snapshots.items()
+        }
+        report.update(min_site_usable=min_site_usable, sample_shortfalls=deficits)
+        report["ok"] = report["ok"] and not any(deficits.values())
+    if max_queue_increase is not None:
+        if not prior:
+            raise ValueError("queue increase requires a prior snapshot")
+        increase = _queue_increase(report["prior"], report["current"], max_queue_increase)
+        report["queue_increase"] = increase
+        report["ok"] = report["ok"] and increase["decision"] == "met"
     if matched_queue:
         paired = _matched_queue(previous, sites)
         report["matched_queue"] = paired
@@ -339,6 +377,10 @@ def main():
                         help="compare queued share at the prior mix of usable site volumes")
     parser.add_argument("--matched-queue", action="store_true",
                         help="compare pooled queue shares for sites usable in both snapshots")
+    parser.add_argument("--min-site-usable", type=int, metavar="N",
+                        help="require N usable messages at each reported site in each snapshot")
+    parser.add_argument("--max-queue-increase", type=_limit, metavar="POINTS",
+                        help="bound pooled queue growth including excluded rows in both snapshots")
     parser.add_argument("--min-site-coverage", type=_limit, metavar="PERCENT",
                         help="require this fraction of user rows to be usable at every current site")
     parser.add_argument("--min-paired-coverage", type=_limit, metavar="PERCENT",
@@ -350,6 +392,10 @@ def main():
     parser.add_argument("--site-queue-ceiling", type=_limit, metavar="PERCENT",
                         help="require each current site to meet the queue ceiling independently")
     args = parser.parse_args()
+    if args.min_site_usable is not None and args.min_site_usable < 1:
+        parser.error("--min-site-usable must be positive")
+    if args.max_queue_increase is not None and not args.prior:
+        parser.error("--max-queue-increase requires --prior")
     if (args.rename_site or args.max_site_increase is not None) and not args.prior:
         parser.error("--rename-site and --max-site-increase require --prior")
     if args.explain_queue_change and not args.prior:
@@ -366,7 +412,8 @@ def main():
                               explain_queue_change=args.explain_queue_change, rename_sites=args.rename_site,
                               max_site_increase=args.max_site_increase, matched_queue=args.matched_queue,
                               min_site_coverage=args.min_site_coverage,
-                              min_paired_coverage=args.min_paired_coverage)
+                              min_paired_coverage=args.min_paired_coverage, min_site_usable=args.min_site_usable,
+                              max_queue_increase=args.max_queue_increase)
     except (ValueError, OSError, RecursionError):
         parser.error("expected consistent scan JSON, distinct labels and files per snapshot, "
                      "and one-to-one renames from removed to added labels")

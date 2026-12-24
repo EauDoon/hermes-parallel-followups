@@ -6,6 +6,7 @@ All notable changes to the plugin, the source patches and the offline tools are 
 
 ### Added
 
+- Check minimum usable samples at each site and bound queue growth across two saved snapshots with incomplete data.
 - Evaluate labelled follow-ups from JSONL, locate classification mistakes by line and check separate limits on mistaken dispatches and avoidable waits.
 - `/parallel slots` shows running work, unclaimed reservations, their next expiry and free global slots.
 

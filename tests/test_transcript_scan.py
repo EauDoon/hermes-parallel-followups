@@ -45,6 +45,34 @@ class TranscriptScanTests(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def test_minimum_usable_is_per_site_and_snapshot_after_renames(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "old", 1, 1)
+            self.save_counts(td, "new", 1, 4)
+            self.save_counts(td, "small", 0, 2)
+            args = ["--prior", "old", "old", "--site", "A", "new", "--rename-site", "old", "A",
+                    "--site", "B", "small"]
+            result = self.fleet(td, *args, "--min-site-usable", "4", code=1)
+            self.assertEqual(result["sample_shortfalls"], {"current": {"B": 2}, "prior": {"A": 3}})
+            self.assertTrue(self.fleet(td, *args, "--min-site-usable", "1")["ok"])
+            self.fleet(td, *args, "--min-site-usable", "0", code=2)
+
+    def test_queue_growth_bounds_match_every_completion_of_two_snapshots(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.save_counts(td, "a", 1, 2)
+            self.save_counts(td, "b", 3, 4)
+            args = ["--prior", "A", "a", "--site", "A", "b", "--max-queue-increase"]
+            result = self.fleet(td, *args, "20", code=1)["queue_increase"]
+            points = [100 * (now / 5 - before / 3) for before in (1, 2) for now in (3, 4)]
+            self.assertEqual(result["lower_points"], round(min(points), 6))
+            self.assertEqual(result["upper_points"], round(max(points), 6))
+            self.assertEqual(result["decision"], "indeterminate")
+            self.assertEqual(self.fleet(td, *args, "46.666667")["queue_increase"]["decision"], "met")
+            self.fleet(td, *args, "46.666666", code=1)
+            self.fleet(td, "--site", "A", "b", "--max-queue-increase", "20", code=2)
+            self.save_counts(td, "b", 3, 4, ok=False)
+            self.assertFalse(self.fleet(td, *args, "100", code=1)["ok"])
+
     def test_volume_mix_can_hide_a_rate_increase_after_site_changes(self):
         with tempfile.TemporaryDirectory() as td:
             for name, q, n in (("a", 72, 90), ("b", 1, 10), ("c", 9, 10), ("d", 18, 90), ("gone", 1, 1)):
