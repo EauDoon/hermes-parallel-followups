@@ -58,6 +58,17 @@ Since start: 3 in parallel, 1 queued
 
 `/parallel slots` separates runs that started from reservations still waiting for the gateway. It shows available global slots and when the first unclaimed reservation will expire if it never starts. It lists no chat names or message text.
 
+## Check your own labelled follow-ups
+
+Give each line of a UTF-8 JSONL file a `set`, a `label` of `dependent` or `independent`, and a `text` string. Use synthetic examples. The evaluator runs the word rules locally. It reports counts per set and the line number and reason for each mistake, omitting the messages.
+
+```sh
+python3 plugin/classifier.py --evaluate tests/data/followups.jsonl
+python3 plugin/classifier.py --evaluate tests/data/followups.jsonl --set d --max-wrong-parallel 8 --max-missed-parallel 7
+```
+
+Use `--evaluate -` to read from a pipe. A wrong parallel answer needed the chat. A missed parallel answer could have run immediately. Each optional limit applies to the selected rows in total. An exact tie passes. Exit 1 means a limit was exceeded. Exit 2 means invalid input, an empty selection or no examples of the class being checked. This measures the classifier alone, without gateway capacity or routing overrides.
+
 ## Settings
 
 ```bash
