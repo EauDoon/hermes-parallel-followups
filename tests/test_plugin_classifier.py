@@ -6,9 +6,11 @@ legacy, a, b and c shaped the rules. Set d was written after the rules were
 final and must stay out of tuning, so it is the honest estimate.
 """
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "plugin"))
@@ -86,6 +88,22 @@ def main():
     for invalid in ([], sample + [None], [{"text": "omitted label"}]):
         result = score(invalid)
         assert result.returncode == 2 and not result.stdout
+    # A saved file may start with a byte order mark and end with an empty line,
+    # and a pipe is UTF-8 whatever the locale says. Line numbers stay those of the input.
+    rows = [dict(sample[0], set="caf\u00e9"), sample[2]]
+    data = b"\xef\xbb\xbf" + "\n\n".join(
+        json.dumps(row, ensure_ascii=False) for row in rows).encode("utf-8") + b"\n\n"
+    with tempfile.TemporaryDirectory() as directory:
+        saved = Path(directory) / "rows.jsonl"
+        saved.write_bytes(data)
+        for source, piped in ((str(saved), b""), ("-", data)):
+            result = subprocess.run([sys.executable, str(ROOT / "plugin/classifier.py"), "--evaluate", source],
+                                    input=piped, capture_output=True, timeout=30,
+                                    env=dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"))
+            assert result.returncode == 0, result.stderr
+            report = json.loads(result.stdout)
+            assert list(report["sets"]) == ["caf\u00e9", "y"], report["sets"]
+            assert [row["line"] for row in report["mistakes"]] == [3]
     print("PLUGIN_CLASSIFIER_OK")
 
 
