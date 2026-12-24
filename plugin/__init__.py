@@ -11,7 +11,7 @@ def register(ctx):
     ctx.register_hook("on_human_input_request", router.on_prompt)
     ctx.register_hook("on_human_input_resolved", router.on_prompt_done)
     options = {"description": "Show which follow-ups ran in parallel, and why",
-               "args_hint": "[status | why <message>]"}
+               "args_hint": "[status | slots | why <message>]"}
     try:
         ctx.register_command("parallel", router.command, busy_policy="dispatch", **options)
     except TypeError:  # Hermes before busy_policy

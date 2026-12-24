@@ -4,6 +4,14 @@ All notable changes to the plugin, the source patches and the offline tools are 
 
 ## [Unreleased]
 
+### Added
+
+- `/parallel slots` shows running work, unclaimed reservations, their next expiry and free global slots.
+
+### Fixed
+
+- `/parallel why` now accounts for zero limits and full global capacity.
+
 ## [2.0.0] - 2026-12-23
 
 The project is now a Hermes plugin. It works on current Hermes with one install command and edits no source. The two source patches stay for older checkouts.

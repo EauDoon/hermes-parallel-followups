@@ -319,6 +319,46 @@ def test_command():
     assert router.command("nonsense").startswith("Usage") and router.command("why").startswith("Usage")
 
 
+def test_capacity_explanations():
+    for mode in ("all", "independent"):
+        for limit in ("max_total", "max_per_session"):
+            router, _ = make(mode=mode, **{limit: 0})
+            assert router.on_message(event(), Gateway(), Store()) is None
+            reply = router.command("why " + QUESTION)
+            assert reply.startswith("Waits in the queue") and limit in reply
+            assert not router.state.runs
+    router, clock = make(max_total=1)
+    assert router.on_message(event(), Gateway(), Store()) == REWRITE
+    before = router.state.counts.copy()
+    assert "all global slots" in router.command("why " + OTHER)
+    assert router.state.counts == before
+    clock.now = router_module.UNCLAIMED_SECONDS
+    assert router.command("why " + OTHER).startswith("Runs in parallel")
+    assert router.on_message(event(OTHER), Gateway(), Store())
+
+
+def test_slots_distinguish_startup_from_running_work():
+    router, clock = make(max_total=2)
+    assert router.on_message(event(chat="first"), Gateway(), Store())
+    start(router, "bg_running")
+    clock.now = 10
+    assert router.on_message(event(chat="second"), Gateway(), Store())
+    clock.now = 40
+    report = router.command("slots")
+    assert "Running: 1" in report and "Waiting to start: 1" in report and "Free globally: 0" in report
+    assert "90s" in report and all(value not in report for value in (QUESTION, "bg_running", "key:first"))
+    clock.now = 10 + router_module.UNCLAIMED_SECONDS
+    report = router.command("slots")
+    assert "Running: 1" in report and "Waiting to start: 0" in report and "expires" not in report
+    assert "Free globally: 1" in report
+    router.on_turn_end(task_id="bg_running")
+    assert "Free globally: 2" in router.command("slots")
+    assert router.command("slots extra").startswith("Usage")
+    for key, value in (("max_total", "two"), ("max_per_session", -1)):
+        broken, _ = make(**{key: value})
+        assert broken.command("slots") == "Routing is off. Check the %s setting." % key
+
+
 def test_register():
     class Context:
         def __init__(self, old):

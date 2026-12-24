@@ -54,7 +54,9 @@ Since start: 3 in parallel, 1 queued
   1 x not a plain question
 ```
 
-`/parallel why <message>` explains one message without sending it.
+`/parallel why <message>` explains one message without sending it. It checks zero limits and global capacity. The command cannot see how many slots the current chat uses.
+
+`/parallel slots` separates runs that started from reservations still waiting for the gateway. It shows available global slots and when the first unclaimed reservation will expire if it never starts. It lists no chat names or message text.
 
 ## Settings
 
