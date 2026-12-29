@@ -28,15 +28,17 @@ jobs:
         include:
           - hermes: v1.0.0
             sha: 2e0157dd930767521e3f9ed1a7f61a7b59a0576d
+            python: '3.14'
           - hermes: v1.0.8
             sha: a6a705983d77be85fa50121eb5f7768f4f6c321d
+            python: '3.14'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: ${{ matrix.python || '3.13' }}
       - name: Fetch Hermes
         env:
           SHA: ${{ matrix.sha }}
